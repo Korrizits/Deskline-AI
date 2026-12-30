@@ -118,7 +118,8 @@ def headlines(topic):
     return "From Google News. " + ". ".join(items) if items else "I found no recent headlines."
 
 
-def search(query):
+def search_results(query):
+    results = []
     html = fetch("https://html.duckduckgo.com/html/", q=query[:180]).content
     for result in BeautifulSoup(html, "html.parser").select(".result:not(.result--ad)"):
         snippet = result.select_one(".result__snippet")
@@ -126,7 +127,22 @@ def search(query):
         if snippet and source:
             host = urlsplit("//" + source.get_text(strip=True)).hostname
             if host:
-                return f"According to {host.removeprefix('www.')}, {snippet.get_text(' ', strip=True)[:350]}"
+                pair = (host.removeprefix("www."), snippet.get_text(" ", strip=True)[:350])
+                if not any(item[0] == pair[0] for item in results):
+                    results.append(pair)
+                if len(results) >= 3:
+                    break
+    return results
+
+
+def search(query):
+    results = search_results(query)
+    if results:
+        return f"According to {results[0][0]}, {results[0][1]}"
+    return wikipedia(query)
+
+
+def wikipedia(query):
     data = fetch(
         "https://en.wikipedia.org/w/api.php",
         action="query",

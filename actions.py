@@ -200,7 +200,7 @@ def act(text, schedule):
     ):
         return "Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds."
     if text in ("help", "what can you do", "what can i say"):
-        return "Try asking for a briefing, CPU usage, a web search, or reminders by phone. Say what else for more."
+        return "Try web search, a briefing, or reminders. Say PowerShell followed by a computer task, then review it on your laptop."
     if text in (
         "what time is it",
         "tell me the time",
