@@ -1,6 +1,8 @@
 """Offline checks. Run with the installed environment while llama.cpp is running."""
 
 import os
+import threading
+import audioop
 import unittest
 from unittest.mock import Mock, patch
 import socket
@@ -172,6 +174,59 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(media.epoch, new_epoch)
         self.assertEqual(voice.recognize(audio), "what time is it")
         self.assertEqual(voice.answer("stop", [], Mock()), "")
+
+    def test_echo_and_clicks_do_not_interrupt(self):
+        with patch("deskline.socket.socket"):
+            media = deskline.Media()
+        media.busy = True
+        epoch = media.epoch
+        data = voice.speak("The answer is ten.")
+        for start in range(0, len(data) - 160, 160):
+            frame = data[start : start + 160]
+            pcm = audioop.ulaw2lin(frame, 2)
+            media.reference.extend(pcm)
+            del media.reference[:-6400]
+            echo = audioop.lin2ulaw(audioop.mul(pcm, 2, 0.6), 2)
+            media.listen(echo[:80])
+            media.listen(echo[80:])
+        media.listen(b"\x80" * 80)
+        for _ in range(30):
+            media.listen(b"\xff" * 80)
+        self.assertEqual(media.epoch, epoch)
+        self.assertTrue(media.busy)
+
+    def test_cancel_before_first_token(self):
+        stopped = threading.Event()
+        release = threading.Event()
+
+        def stall(*args, **kwargs):
+            stopped.set()
+            release.wait(2)
+            return Mock()
+
+        with patch("voice.urllib.request.urlopen", side_effect=stall):
+            start = time.monotonic()
+            try:
+                with self.assertRaises(InterruptedError):
+                    voice.generate({}, [], {}, Mock(), stopped.is_set)
+                self.assertLess(time.monotonic() - start, 0.5)
+            finally:
+                release.set()
+
+    def test_spoken_corrections(self):
+        for words in ("stop talking please", "hold on", "that's enough"):
+            self.assertEqual(voice.answer(words, [], Mock()), "")
+        self.assertEqual(
+            voice.answer("wait actually what is five plus five", [], Mock()),
+            voice.answer("what is five plus five", [], Mock()),
+        )
+
+    @patch("online.weather", return_value="Forecast")
+    def test_snow_request(self, weather):
+        import online
+
+        self.assertEqual(online.lookup("is there gonna be any snows soon"), "Forecast")
+        weather.assert_called_once_with("weather snow")
 
     def test_cancel_stream(self):
         with patch("voice.urllib.request.urlopen") as server:

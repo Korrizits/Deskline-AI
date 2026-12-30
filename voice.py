@@ -7,6 +7,8 @@ from actions import act, quick_status
 from online import lookup
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as LookupTimeout
 import json
+import queue
+import threading
 import re
 import time
 import urllib.request
@@ -144,9 +146,17 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
     ):
         route("filler")
         return ""
-    if text in ("stop", "stop talking", "quiet", "never mind", "nevermind", "cancel that"):
+    if re.fullmatch(
+        r"(?:(?:please|hey|okay|ok) )*(?:stop(?: talking| speaking| reading| that)?|quiet|be quiet|never mind|nevermind|cancel that|hold on|hang on|that's enough|shush|pause)(?: please)?",
+        text,
+    ):
         route("stop")
         return ""
+    text = re.sub(
+        r"^(?:(?:actually|wait|hold on|stop talking|stop|no) )+(?=what|how|where|when|who|why|can you|tell me|check |show me)",
+        "",
+        text,
+    )
     if text in (
         "repeat",
         "repeat that",
@@ -332,6 +342,50 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
     return generate(data, history, user, emit, cancelled)
 
 
+chat_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="local-chat")
+
+
+def chat_lines(request, cancelled):
+    """Keep the speech worker responsive even while waiting for the first token."""
+    if not cancelled:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            yield from response
+        return
+    lines = queue.Queue()
+    closed = threading.Event()
+
+    def read():
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                for line in response:
+                    if closed.is_set():
+                        break
+                    lines.put(line)
+        except Exception as exc:
+            lines.put(exc)
+        finally:
+            lines.put(None)
+
+    if cancelled():
+        raise InterruptedError
+    future = chat_workers.submit(read)
+    try:
+        while not cancelled():
+            try:
+                line = lines.get(timeout=0.03)
+            except queue.Empty:
+                continue
+            if line is None:
+                return
+            if isinstance(line, Exception):
+                raise line
+            yield line
+        raise InterruptedError
+    finally:
+        closed.set()
+        future.cancel()
+
+
 def generate(data, history, user, emit=None, cancelled=None):
     request = urllib.request.Request(
         "http://127.0.0.1:8178/v1/chat/completions",
@@ -339,23 +393,22 @@ def generate(data, history, user, emit=None, cancelled=None):
         {"Content-Type": "application/json"},
     )
     result, pending = "", ""
-    with urllib.request.urlopen(request, timeout=25) as response:
-        for line in response:
-            if cancelled and cancelled():
-                raise InterruptedError
-            if line.startswith(b"data: [DONE]"):
-                break
-            if not line.startswith(b"data: "):
-                continue
-            delta = json.loads(line[6:])["choices"][0]["delta"].get("content") or ""
-            result += delta
-            pending += delta
-            if is_code(pending):
-                return "I couldn't get a clean answer for that."
-            sentence = re.search(r"(?<!\d)[.!?]\s*$", pending)
-            if emit and sentence:
-                emit(pending.strip())
-                pending = ""
+    for line in chat_lines(request, cancelled):
+        if cancelled and cancelled():
+            raise InterruptedError
+        if line.startswith(b"data: [DONE]"):
+            break
+        if not line.startswith(b"data: "):
+            continue
+        delta = json.loads(line[6:])["choices"][0]["delta"].get("content") or ""
+        result += delta
+        pending += delta
+        if is_code(pending):
+            return "I couldn't get a clean answer for that."
+        sentence = re.search(r"(?<!\d)[.!?]\s*$", pending)
+        if emit and sentence:
+            emit(pending.strip())
+            pending = ""
     if not result.strip():
         return "Could you say that another way?"
     history.extend([user, dict(role="assistant", content=result.strip())])

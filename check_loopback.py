@@ -25,7 +25,7 @@ def check(condition, details):
         raise RuntimeError(details)
 
 
-def exercise(folder, files=False):
+def exercise(folder, files=False, interrupt=False):
     import deskline
     import sip
     import voice
@@ -39,6 +39,12 @@ def exercise(folder, files=False):
     deskline.line = sip.Line(deskline.media.start, deskline.media.stop)
     voice.settings = voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)
     command = voice.speak("Remind me in ten seconds to check the oven.")
+    if interrupt:
+        import audioop
+
+        question = voice.speak("What is five plus five?")
+        question = audioop.lin2ulaw(audioop.mul(audioop.ulaw2lin(question, 2), 2, 0.22), 2)
+        long_request = voice.speak("What can you do?")
     if files:
         import file_tools
         from spoken import is_code
@@ -140,6 +146,33 @@ def exercise(folder, files=False):
         greeting, _ = listen()
         check(len(greeting) > 8000, "Missing greeting")
         # Pace frames like a real phone. The digital silence marks end of speech.
+        if interrupt:
+            talk(long_request)
+            for _ in range(250):
+                if audio.recvfrom(512)[0][12:] != bytes([255]) * 160:
+                    break
+            else:
+                raise TimeoutError("No reply to interrupt")
+            # Speak over a live reply. Drain the previous audio during capture.
+            epoch = deskline.media.epoch
+            start = time.monotonic()
+            cut = None
+            for i in range(0, len(question) + 4800, 160):
+                frame = question[i : i + 160].ljust(160, bytes([255]))
+                audio.sendto(
+                    struct.pack("!BBHII", 128, 0, sequence, sequence * 160, 11) + frame,
+                    (LOOP, 18000),
+                )
+                sequence += 1
+                audio.recvfrom(512)
+                if cut is None and deskline.media.epoch != epoch:
+                    cut = time.monotonic() - start
+                    check(not deskline.media.output, "Old reply still queued")
+            check(cut is not None and cut < 0.65, f"Late interruption {cut}")
+            reply, _ = listen()
+            heard = voice.recognize(reply, caller=False)
+            print("Interrupted after", round(cut, 3), "seconds, replacement:", heard)
+            check("10" in heard or "ten" in heard, "Missing replacement answer")
         if files:
             for question, expected in (
                 (file_request, "blue"),
@@ -198,7 +231,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Test file lookup and two follow-up questions before the callback",
     )
+    parser.add_argument(
+        "--interrupt", action="store_true", help="Speak quietly over an active answer"
+    )
     options = parser.parse_args()
     sys.addaudithook(only_loopback)
     with TemporaryDirectory() as tmp:
-        exercise(Path(tmp), options.files)
+        exercise(Path(tmp), options.files, options.interrupt)

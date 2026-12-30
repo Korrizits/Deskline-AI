@@ -108,7 +108,11 @@ class Media:
         self.buffer = bytearray()
         self.history = CallHistory()
         self.vad = webrtcvad.Vad(2)
-        self.recent = deque(maxlen=10)
+        self.recent = deque(maxlen=16)
+        self.reference = bytearray()
+        self.incoming = bytearray()
+        self.pause_until = 0
+        self.noise = 55
         self.preroll = bytearray()
         self.silent = self.voiced = 0
         self.busy = False
@@ -140,8 +144,14 @@ class Media:
         if not self.peer or now < self.due:
             return
         header = struct.pack("!BBHII", 128, 0, self.seq, self.stamp, self.ssrc)
-        self.sock.sendto(header + self.output[:160].ljust(160, b"\xff"), self.peer)
-        self.output = self.output[160:]
+        # Hold the cursor briefly on likely speech. A click should not lose words.
+        frame = b"\xff" * 160
+        if now >= self.pause_until:
+            frame = self.output[:160].ljust(160, b"\xff")
+            self.output = self.output[160:]
+        self.sock.sendto(header + frame, self.peer)
+        self.reference.extend(audioop.ulaw2lin(frame, 2))
+        del self.reference[:-6400]
         self.seq = (self.seq + 1) % 65536
         self.stamp = (self.stamp + 160) % 4294967296
         self.due = max(now, self.due + 0.02)
@@ -160,27 +170,63 @@ class Media:
         data = packet[offset:]
         if not data:
             return
+        # Work in 10 ms slices regardless of negotiated RTP packet length.
+        self.incoming.extend(data)
+        while len(self.incoming) >= 80:
+            self.listen(bytes(self.incoming[:80]))
+            del self.incoming[:80]
+
+    def echo(self, pcm):
+        """Reject delayed, gain-scaled copies of the last 400 ms of playback."""
+        if len(self.reference) < len(pcm) or not audioop.rms(self.reference, 2):
+            return False
+        import numpy as np
+
+        ref = np.frombuffer(self.reference, dtype=np.int16).astype(np.float64)
+        mic = np.frombuffer(pcm, dtype=np.int16).astype(np.float64)
+        energy = np.cumsum(np.r_[0.0, ref * ref])
+        windows = energy[len(mic) :] - energy[: -len(mic)]
+        cross = np.correlate(ref, mic, "valid")
+        return bool(np.any(cross * cross > 0.78 * windows * (mic @ mic)))
+
+    def listen(self, data):
         pcm = audioop.ulaw2lin(data, 2)
         volume = audioop.rms(pcm, 2)
+        if volume > 130 and self.echo(pcm):
+            data = b"\xff" * len(data)
+            pcm = bytes(len(pcm))
+            volume = 0
+        speech = self.vad.is_speech(pcm, 8000)
+        if not speech and volume < 450:
+            self.noise += 0.03 * (volume - self.noise)
         if self.busy or self.output:
-            # Retain the onset while rejecting brief clicks and low-level handset echo.
             self.preroll.extend(data)
-            self.preroll = self.preroll[-3200:]
-            voiced = len(data) in (80, 160, 240) and self.vad.is_speech(pcm, 8000)
-            self.recent.append(len(data) if voiced and volume > 430 else 0)
-            if sum(self.recent) < 960:
+            del self.preroll[:-3200]
+            self.recent.append(speech and volume > max(155, self.noise * 2.6))
+            hits = sum(self.recent)
+            if hits >= 4 and self.recent[-1]:
+                self.pause_until = time.monotonic() + 0.09
+            if hits < 9:
                 return
             self.epoch += 1
             self.busy = False
             self.output = b""
-            self.buffer = self.preroll[: -len(data)]
-            self.voiced = sum(self.recent) - self.recent[-1]
+            self.pause_until = 0
+            self.buffer = self.preroll.copy()
+            self.voiced = hits * 80
             self.silent = 0
+            self.preroll.clear()
+            self.recent.clear()
             print("Caller interrupted reply")
-        self.preroll.clear()
-        self.recent.clear()
+            return
+        if self.preroll:
+            # A caller may start during the very last syllable of playback.
+            self.buffer.extend(self.preroll)
+            self.voiced += sum(self.recent) * 80
+            self.preroll.clear()
+            self.recent.clear()
         self.buffer.extend(data)
-        if volume > 185:
+        if volume > max(145, self.noise * 2):
             self.voiced += len(data)
             self.silent = 0
         else:
@@ -188,7 +234,7 @@ class Media:
         if not self.voiced:
             self.buffer = self.buffer[-2400:]
         elif self.silent > 3520 or len(self.buffer) > 120000:
-            if self.voiced >= 960:
+            if self.voiced >= 720:
                 self.busy = True
                 jobs.put((self.epoch, None, bytes(self.buffer), self.history))
             self.voiced = self.silent = 0

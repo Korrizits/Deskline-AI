@@ -14,6 +14,12 @@ Turn a **Poly VVX 250** into a local voice assistant for Windows. Dial **101** t
 
 This example illustrates a follow-up. Deskline keeps the last six question-and-answer pairs in memory for the current call. It starts speaking as the model generates its answer. Time, notes, and other built-in tools skip the language model.
 
+### Interrupt a reply
+
+Start your next question while Deskline is speaking. Try "Wait, what time is it?" or say "Stop talking" to leave the line open in silence. "Hold on" and "That's enough" also stop the reply. Ask "Say that again" to repeat the last completed answer.
+
+Deskline holds playback briefly when it detects speech, keeps the beginning of your question and discards the old audio once it confirms you are talking. It checks for echoes against the last 400 milliseconds of playback. Background voices can still interrupt. Stopping speech cannot undo a completed action or cancel an existing reminder.
+
 ## Quiet mode
 
 Run [quiet.cmd](quiet.cmd) to stop the calling service and discard pending callbacks. Quiet mode survives sign-in, reboots, and normal startup. No new Deskline calls can ring the handset while it is active. The network and local model can remain available.
@@ -173,11 +179,11 @@ The diagnostic registers a simulated phone on Windows loopback, dials the assist
 For a longer silent test, use these commands separately.
 
 ~~~powershell
-.\.local\env\Scripts\python.exe check_loopback.py --files
+.\.local\env\Scripts\python.exe check_loopback.py --interrupt --files
 .\.local\env\Scripts\python.exe check_speech.py --seconds 120
 ~~~
 
-The first test adds temporary files and spoken follow-ups to the simulated call. The second varies noise and volume on synthetic phone audio, checks which tool handled each request and tests the speech sent for synthesis. It exits with an error on a missed turn, wrong tool, unexpected result or detected command.
+The first test interrupts a live reply with a quiet math question, verifies the replacement answer, then checks temporary files and spoken follow-ups. The second varies noise and volume on synthetic phone audio, checks which tool handled each request and tests the speech sent for synthesis. It exits with an error on a missed turn, wrong tool, unexpected result or detected command.
 
 ## Troubleshooting
 

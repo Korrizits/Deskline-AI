@@ -75,12 +75,17 @@ def weather(text):
     if not place:
         return "I could not find that place. Try the city and state."
     return report(
-        place["name"], place["latitude"], place["longitude"], tomorrow, int(time.monotonic() // 300)
+        place["name"],
+        place["latitude"],
+        place["longitude"],
+        tomorrow,
+        int(time.monotonic() // 300),
+        "snow" in text.split(),
     )
 
 
 @lru_cache(maxsize=32)
-def report(name, latitude, longitude, tomorrow, bucket):
+def report(name, latitude, longitude, tomorrow, bucket, snow=False):
     data = fetch(
         "https://api.open-meteo.com/v1/forecast",
         latitude=latitude,
@@ -88,7 +93,7 @@ def report(name, latitude, longitude, tomorrow, bucket):
         timezone="auto",
         current="temperature_2m,weather_code",
         temperature_unit="fahrenheit",
-        daily="weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        daily="weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum",
         forecast_days=2,
     ).json()
     day, now = data["daily"], data["current"]
@@ -102,6 +107,18 @@ def report(name, latitude, longitude, tomorrow, bucket):
         day[key][i]
         for key in ("temperature_2m_max", "temperature_2m_min", "precipitation_probability_max")
     )
+    if snow:
+        amounts = day.get("snowfall_sum", [])
+        if len(amounts) >= 2 and all(n is not None for n in amounts[:2]):
+            amount = amounts[1] if tomorrow else sum(amounts[:2])
+            period = "tomorrow" if tomorrow else "today and tomorrow"
+            inches = amount / 2.54
+            total = "less than a tenth of an inch" if inches < 0.1 else f"{inches:.1f} inches"
+            intro = (
+                f"In {name}, expect {total} of snow {period}."
+                if amount
+                else f"In {name}, no snow is forecast for {period}."
+            )
     return f"{intro} High of {round(high)}, low of {round(low)}." + (
         f" The chance of precipitation is {chance} percent." if chance is not None else ""
     )
@@ -190,6 +207,11 @@ def lookup(text, history=()):
     text = re.sub(
         r"^(?:what's going on in the world|what's happening in the news|what's new in the news)(?: today)?$",
         "latest news",
+        text,
+    )
+    text = re.sub(
+        r"^(?:is there (?:going to|gonna) be|are we (?:getting|expecting|going to get|gonna get)|will we get|is it gonna) (?:any |some )?(snows?|rain)(?: soon)?\b",
+        lambda m: "weather " + m[1].rstrip("s"),
         text,
     )
     if Path(".local/offline").exists():
