@@ -9,26 +9,25 @@ import os
 import numpy as np
 runtime = os.add_dll_directory(os.path.abspath('.local/llama'))
 from faster_whisper import WhisperModel
-import win32com.client as com
+from piper_tts import PiperVoice, SynthesisConfig
 
 model = WhisperModel('.local/base.en', device='cpu', compute_type='int8', cpu_threads=5,
                      local_files_only=True)
-speaker = com.Dispatch('SAPI.SpVoice')
-speaker.Rate = 2
+speaker = PiperVoice.load('.local/voice.onnx')
+settings = SynthesisConfig(length_scale=0.96, noise_scale=0.55)
+
+
+def speech_chunks(text):
+    for piece in speaker.synthesize(text, syn_config=settings):
+        pcm = audioop.ratecv(piece.audio_int16_bytes,2,1,piece.sample_rate,8000,None)[0]
+        end = len(pcm)
+        while end > 1280 and audioop.rms(pcm[end-320:end],2) < 65:
+            end -= 320
+        yield audioop.lin2ulaw(pcm[:end+1280],2) + b'\xff'*400
 
 
 def speak(text):
-    stream = com.Dispatch('SAPI.SpMemoryStream')
-    stream.Format.Type = 6  # mono 8 kHz, signed 16-bit
-    speaker.AllowAudioOutputFormatChangesOnNextSet = False
-    speaker.AudioOutputStream = stream
-    speaker.Speak(text, 16)  # literal text, never interpret XML
-    pcm = bytes(stream.GetData())
-    # SAPI appends silence. Release the microphone as soon as speech finishes.
-    end = len(pcm)
-    while end > 1280 and audioop.rms(pcm[end-320:end],2) < 65:
-        end -= 320
-    return audioop.lin2ulaw(pcm[:end+960], 2)
+    return b''.join(speech_chunks(text))
 
 
 def recognize(data):
@@ -41,12 +40,15 @@ def recognize(data):
     return re.sub(r"[^a-z0-9' +*/-]+",' ',text.lower()).strip().replace('  ',' ')
 
 
-def answer(text, history, schedule, emit=None):
+def answer(text, history, schedule, emit=None, cancelled=None):
     direct = act(text, schedule)
-    if direct:
+    if direct is not None:
         return direct
     system = (
-        "You're Deskline, a sharp, curious, witty voice assistant on a Windows laptop. "
+        "You're Deskline, a sharp, curious, witty personal AI assistant running locally on the user's Windows laptop. "
+        "You are speaking over a Poly desk phone. They dial 101 to reach you. You can ring "
+        "their desk phone back for timers and reminders. Say: call me in ten seconds. "
+        "You cannot call public numbers. The caller can interrupt you by speaking. "
         "Answer the actual question directly. Start with a direct answer under ten words. Add detail only when useful "
         "in up to two more sentences. Use plain English, no lists or markdown. "
         "If unsure, say so. You are offline. Never invent live information or claim to have "
@@ -56,15 +58,17 @@ def answer(text, history, schedule, emit=None):
     user = dict(role='user', content=text)
     data = dict(messages=[dict(role='system',content=system),*history[-12:],user],
                 max_tokens=112,temperature=0.45,stream=True,repeat_penalty=1.1)
-    return generate(data,history,user,emit)
+    return generate(data,history,user,emit,cancelled)
 
 
-def generate(data, history, user, emit=None):
+def generate(data, history, user, emit=None, cancelled=None):
     request = urllib.request.Request('http://127.0.0.1:8178/v1/chat/completions',
         json.dumps(data).encode(), {'Content-Type':'application/json'})
     result, pending = '', ''
     with urllib.request.urlopen(request,timeout=25) as response:
         for line in response:
+            if cancelled and cancelled():
+                raise InterruptedError
             if line.startswith(b'data: [DONE]'):
                 break
             if not line.startswith(b'data: '):

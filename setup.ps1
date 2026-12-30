@@ -19,9 +19,12 @@ if (!(Test-Path $python)) {
     & .local\uv.exe venv --python 3.11 .local\env
     if ($LASTEXITCODE) { throw 'Python setup failed' }
 }
-& .local\uv.exe pip install --python $python faster-whisper==1.2.1 pywin32==312 ifaddr==0.2.0 msvc-runtime==14.44.35112
+& .local\uv.exe pip install --python $python faster-whisper==1.2.1 piper-tts==1.9.3 webrtcvad-wheels==2.0.14.post1 ifaddr==0.2.0 msvc-runtime==14.44.35112
 if ($LASTEXITCODE) { throw 'Python package setup failed' }
 Get-Asset https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cpu-x64.zip .local/llama.zip 569042E4175C4C478A426AED1D6493C658FE41AE4217B60791125D998FAA8E88
+$voiceUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx'
+Get-Asset $voiceUrl .local/voice.onnx 5EFE09E69902187827AF646E1A6E9D269DEE769F9877D17B16B1B46EEAAF019F
+Get-Asset "$voiceUrl.json" .local/voice.onnx.json EFE19C417BED055F2D69908248C6BA650FA135BC868B0E6ABB3DA181DAB690A0
 Get-Asset https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf .local/smart.gguf 3605803B982CB64AEAD44F6C1B2AE36E3ACDB41D8E46C8A94C6533BC4C67E597
 if (!(Test-Path .local/llama/llama-server.exe)) {
     Expand-Archive .local/llama.zip .local/llama -Force

@@ -1,4 +1,6 @@
 import audioop
+import webrtcvad
+from collections import deque
 import heapq
 import queue
 import random
@@ -19,8 +21,6 @@ trigger = Path('.local/ring')
 
 
 def worker():
-    import pythoncom
-    pythoncom.CoInitialize()
     import voice
     print('Speech ready')
     while True:
@@ -35,11 +35,16 @@ def worker():
                 nonlocal first_chunk
                 if epoch != media.epoch:
                     raise InterruptedError
-                data = voice.speak(text) if text else b''
-                if first_chunk and audio:
-                    print('First audio ready in',round(time.monotonic()-started,2),'seconds')
-                first_chunk = False
-                results.put((epoch,data,final))
+                if text:
+                    for data in voice.speech_chunks(text):
+                        if epoch != media.epoch:
+                            raise InterruptedError
+                        if first_chunk and audio:
+                            print('First audio ready in',round(time.monotonic()-started,2),'seconds')
+                        first_chunk = False
+                        results.put((epoch,data,False))
+                if final:
+                    results.put((epoch,b'',True))
 
             if audio:
                 started = time.monotonic()
@@ -47,7 +52,7 @@ def worker():
                 print('Recognized',len(text.split()),'words')
                 if epoch != media.epoch:
                     continue
-                prompt = voice.answer(text,history,schedule,deliver) if text else 'Could you repeat that?'
+                prompt = voice.answer(text,history,schedule,deliver,lambda: epoch != media.epoch) if text else 'Could you repeat that?'
             deliver(prompt,True)
         except InterruptedError:
             continue
@@ -74,6 +79,9 @@ class Media:
         self.output = b''
         self.buffer = bytearray()
         self.history = []
+        self.vad = webrtcvad.Vad(2)
+        self.recent = deque(maxlen=10)
+        self.preroll = bytearray()
         self.silent = self.voiced = 0
         self.busy = False
 
@@ -94,7 +102,8 @@ class Media:
             if epoch == self.epoch:
                 self.output += data
                 self.busy = not final
-                print('Speaking',len(data)//8,'ms')
+                if data:
+                    print('Speaking',len(data)//8,'ms')
         now = time.monotonic()
         if not self.peer or now < self.due:
             return
@@ -113,15 +122,31 @@ class Media:
             print('Handset audio received',addr)
             self.first = False
         self.last = time.monotonic()
-        if self.busy or self.output:
-            return
         offset = 12+4*(packet[0]&15)
         if packet[0]&16:
             offset += 4+4*int.from_bytes(packet[offset+2:offset+4],'big')
         data = packet[offset:]
         if not data:
             return
-        volume = audioop.rms(audioop.ulaw2lin(data,2),2)
+        pcm = audioop.ulaw2lin(data,2)
+        volume = audioop.rms(pcm,2)
+        if self.busy or self.output:
+            # Retain the onset while rejecting brief clicks and low-level handset echo.
+            self.preroll.extend(data)
+            self.preroll = self.preroll[-3200:]
+            voiced = len(data) in (80,160,240) and self.vad.is_speech(pcm,8000)
+            self.recent.append(len(data) if voiced and volume>430 else 0)
+            if sum(self.recent)<960:
+                return
+            self.epoch += 1
+            self.busy = False
+            self.output = b''
+            self.buffer = self.preroll[:-len(data)]
+            self.voiced = sum(self.recent)-self.recent[-1]
+            self.silent = 0
+            print('Caller interrupted reply')
+        self.preroll.clear()
+        self.recent.clear()
         self.buffer.extend(data)
         if volume>185:
             self.voiced += len(data)

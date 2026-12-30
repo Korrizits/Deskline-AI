@@ -93,6 +93,47 @@ class VoiceTests(unittest.TestCase):
             deskline.dispatch(line)
             line.ring.assert_called_once_with('check the oven')
 
+    def test_interruption(self):
+        with patch('deskline.socket.socket'):
+            media = deskline.Media()
+        media.peer = (provision.PHONE,2222)
+        media.first = False
+        media.due = float('inf')
+        media.output = voice.speak('This is a long unfinished answer.')
+        media.busy = True
+        epoch = media.epoch
+
+        def send(audio):
+            for i in range(0,len(audio),160):
+                packet = b'\x80'+bytes(11)+audio[i:i+160].ljust(160,b'\xff')
+                media.sock.recvfrom.return_value = packet,media.peer
+                media.receive()
+        send(b'\xff'*3200)
+        self.assertEqual(epoch,media.epoch)
+        send(voice.speak('what time is it')+b'\xff'*4800)
+        self.assertEqual(epoch+1,media.epoch)
+        deskline.results.put((epoch,b'stale speech',True))
+        media.tick()
+        self.assertFalse(media.output)
+        new_epoch,_,audio,_ = deskline.jobs.get_nowait()
+        self.assertEqual(media.epoch,new_epoch)
+        self.assertEqual(voice.recognize(audio),'what time is it')
+        self.assertEqual(voice.answer('stop',[],Mock()),'')
+
+    def test_cancel_stream(self):
+        with patch('voice.urllib.request.urlopen') as server:
+            server.return_value.__enter__.return_value = [b'data: [DONE]']
+            with self.assertRaises(InterruptedError):
+                voice.generate({},[],{},Mock(),lambda:True)
+
+    def test_identity(self):
+        schedule = Mock()
+        self.assertIn('Deskline',voice.answer('who are you',[],schedule))
+        self.assertIn('desk phone',voice.answer('can you call me',[],schedule))
+        schedule.assert_not_called()
+        voice.answer('call me back',[],schedule)
+        self.assertEqual(schedule.call_args.args[0],10)
+
     def test_tools(self):
         with TemporaryDirectory() as folder, patch.object(actions,'NOTES',Path(folder)/'notes'):
             self.assertEqual(actions.act('read my notes',None),'No notes yet.')

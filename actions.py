@@ -51,7 +51,18 @@ def battery():
 
 
 def act(text, schedule):
+    if text in ('can you call me','can you call me back','can you make calls'):
+        return 'Yes, I can ring this desk phone. Say call me in ten seconds, then hang up.'
     text = re.sub(r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", '', text)
+    if text in ('stop','stop talking','quiet','never mind','nevermind','cancel that'):
+        return ''
+    if text in ('who are you','what are you',"what's your name",'what is your name'):
+        return "I'm Deskline, your local AI assistant. Dial one oh one to reach me, or ask me to call you back."
+    if text in ('call me','call me back','ring me back'):
+        schedule(10,'Hi, this is Deskline calling you back.')
+        return 'Hang up and I will call you in ten seconds.'
+    if text in ('can you call me','can you call me back','can you make calls','how do i call you','how can i call you'):
+        return 'Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds.'
     if text in ('help','what can you do','what can i say'):
         return 'Ask me anything, set a timer, take a note, check battery, or open an app.'
     if text in ('what time is it','tell me the time','time',"what's the time",'what is the time','what time is it right now'):
