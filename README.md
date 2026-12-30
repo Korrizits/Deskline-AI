@@ -83,7 +83,30 @@ Use seconds, minutes, or hours up to **24 hours**. Use a single unit, such as ni
 
 The Windows build uses Python 3.11, a CPU-only model server, and Piper neural speech. The three models total about 3.05 GB. Allow several additional gigabytes for the runtime and installer. The local model answers general questions. Separate tools fetch current information when requested.
 
-Voice commands are matched against [a fixed set of actions](actions.py). The model cannot run a shell, delete files, or grant itself administrator privileges. Anyone who can use the handset can hear saved notes. Notes stay on disk until you remove them.
+Simple tasks use [built-in commands](actions.py). The [local agent](agent.py) handles explicit shell and web requests. Notes stay on disk until you remove them.
+
+### Local agent and web search
+
+| Say this on 101 | What happens |
+| --- | --- |
+| PowerShell, show the largest files in my Downloads folder | Qwen drafts a PowerShell command for desktop review |
+| Command prompt, show my Windows version | Uses CMD for this task |
+| Agent, check how much space my project uses | Plans up to three commands, reviewing each result |
+| Search the web for how solar panels work | Summarizes snippets from up to three different sites and names the sources |
+
+The phone and CLI use the same local Qwen server. This is a lightweight Python harness. It does not require OpenCode or a cloud account. From PowerShell in the repo, with Deskline running, try these commands.
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 ask "Explain DNS briefly"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 search "how do solar panels work"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 agent "show the largest files here"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 ps "Get-Process | Select-Object -First 5"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 cmd "ver"
+~~~
+
+**Review every terminal command.** The desktop prompt shows the command, shell, task and working directory. Run once authorizes just that command. Closing, rejecting or ignoring the prompt for 60 seconds cancels it. A spoken yes cannot approve execution. The ps and cmd modes submit your typed commands directly for review. Agent mode generates commands from natural language.
+
+Commands run with the privileges of the account running Deskline. Start it as a normal user. A command can modify files, start programs or send data over the network. Only approve commands you understand. Shell output is passed to the local model for agent tasks and may be read back to the caller. Avoid sensitive information. Each step starts a fresh shell in the project directory with a 60-second timeout and a 4 MB output cutoff. Interactive prompts are unsupported. Interrupting cannot undo completed changes.
 
 | Component | Role |
 | --- | --- |
@@ -95,7 +118,7 @@ Voice commands are matched against [a fixed set of actions](actions.py). The mod
 
 ### Online tools and privacy
 
-[Online tools](online.py) use free endpoints and require no API keys. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline reads search excerpts and headlines without executing them.
+[Online tools](online.py) use free endpoints and require no API keys. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline summarizes results locally. Search results cannot directly trigger shell commands.
 
 For offline use after installation, create an empty `.local/offline` file. Remove that file to re-enable network lookups. Core voice commands and local conversation work without internet. Notes, task lists and the weather city are plain text in the ignored `.local` directory.
 
