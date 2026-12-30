@@ -20,6 +20,30 @@ Start your next question while Deskline is speaking. Try "Wait, what time is it?
 
 Deskline holds playback briefly when it detects speech, keeps the beginning of your question and discards the old audio once it confirms you are talking. It checks for echoes against the last 400 milliseconds of playback. Background voices can still interrupt. Stopping speech cannot undo a completed action or cancel an existing reminder.
 
+### Make it yours
+
+| Say this on 101 | What happens |
+| --- | --- |
+| Use the natural voice | Switches to local Kokoro 82M. The first sentence takes longer while it loads. |
+| Use the fast voice | Switches back to Piper, the default for quick replies. |
+| Be more concise | Changes the conversation style. Friendly, witty and detailed are also available. |
+| Remember that I have school at eight | Saves a fact across calls. Ask "What do you remember about me?" |
+| Forget the last memory | Removes the most recent fact. "Clear my memories" removes all saved facts. |
+| What did we talk about yesterday? | Recaps up to three recent topics if question logging is enabled and the entries are still available. |
+| Check CPU usage | Follow up with "What's taking so much of it?" to hear the busiest apps. |
+| Why is my laptop slow? | Samples CPU, memory and the top processes. Closing an app requires review. |
+
+Voice, style and up to twelve explicit facts live in the local SQLite file `.local/personal.sqlite3`. The six newest facts go to the local chat model. Notes are separate. Anyone using the phone can ask for saved facts, so keep private credentials out of memory. Clearing facts leaves notes, preferences and the optional recent question log alone.
+
+### Give Deskline a task
+
+- **Research how solar panels work and call me back.** Hang up after confirmation. Search runs in the background and Deskline calls this handset with the result. Search keywords go to the web. The AI runs locally.
+- **Call me tomorrow morning at 9 with the weather and news.** The default is 8 AM in the laptop's timezone. Keep Deskline and the laptop running. It fetches fresh information when the briefing is due.
+- **Summarize the latest PDF in Downloads.** Reads up to five pages and 4,500 characters locally. Files must have selectable text, be unlocked and fit within 10 MB. "Find the PDF I downloaded yesterday and summarize it" checks modification dates among the 100 most recent PDFs.
+- **Build a website for a neighborhood bakery and call me when done.** Writes a new single-page HTML draft under Documents/Deskline. Nothing is published.
+
+One background task runs at a time. Say **cancel background task** while it runs, or **cancel all reminders** to stop the task and clear queued calls. Restarting or entering quiet mode clears pending work. Existing files stay on disk.
+
 ## Quiet mode
 
 Run [quiet.cmd](quiet.cmd) to stop the calling service and discard pending callbacks. Quiet mode survives sign-in, reboots, and normal startup. No new Deskline calls can ring the handset while it is active. The network and local model can remain available.

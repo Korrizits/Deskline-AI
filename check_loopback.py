@@ -170,7 +170,7 @@ def exercise(folder, files=False, interrupt=False):
                     check(not deskline.media.output, "Old reply still queued")
             check(cut is not None and cut < 0.65, f"Late interruption {cut}")
             reply, _ = listen()
-            heard = voice.recognize(reply, caller=False)
+            heard = voice.recognize(bytes([255]) * 1600 + reply, caller=False)
             print("Interrupted after", round(cut, 3), "seconds, replacement:", heard)
             check("10" in heard or "ten" in heard, "Missing replacement answer")
         if files:
