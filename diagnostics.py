@@ -38,7 +38,9 @@ def save(rows):
 def record(text, route, elapsed):
     if not ENABLE.is_file():
         return
-    if route == "files":
+    if route in ("memory", "background", "document"):
+        text = "[private assistant request]"
+    elif route == "files":
         text = "[local file request]"
     elif route == "terminal":
         text = "[terminal request]"

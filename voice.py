@@ -1,6 +1,7 @@
 import audioop
 import agent
 import computer
+import personal
 import file_tools
 from spoken import is_code, SpeechGate
 from actions import act, quick_status
@@ -38,6 +39,21 @@ settings = SynthesisConfig(length_scale=0.96, noise_scale=0.55)
 
 
 def speech_chunks(text):
+    if personal.setting("voice", "fast") == "natural":
+        import natural
+
+        started = False
+        try:
+            for chunk in natural.chunks(text):
+                started = True
+                yield chunk
+            return
+        except Exception:
+            print("Natural voice failed. Switching to fast speech.")
+            personal.save("voice", "fast")
+            if started:
+                return
+
     for piece in speaker.synthesize(text, syn_config=settings):
         pcm = audioop.ratecv(piece.audio_int16_bytes, 2, 1, piece.sample_rate, 8000, None)[0]
         end = len(pcm)
@@ -108,6 +124,13 @@ def answer(text, history, schedule, emit=None, cancelled=None, route=None):
                 parts.append(clean)
             emit(clean)
 
+    words = text.split()
+    # Whisper sometimes loops an entire phrase until its token limit.
+    if len(words) >= 4 and not re.match(r"^(?:write|remember|take|add|remind|call|note)\b", text):
+        for width in range(2, len(words) // 2 + 1):
+            if len(words) % width == 0 and words == words[:width] * (len(words) // width):
+                text = " ".join(words[:width])
+                break
     result = _answer(text, history, schedule, stream if emit else None, cancelled, record)
     clean = gate.filter(result)
     if gate.blocked:
@@ -115,6 +138,15 @@ def answer(text, history, schedule, emit=None, cancelled=None, route=None):
     if isinstance(history, file_tools.CallHistory):
         topic = routes[-1] if routes else ""
         if topic not in ("filler", "repeat", "stop"):
+            if topic in ("local command", "system status", "system plan"):
+                cpu = bool(re.search(r"\b(?:cpu|processor|c p u)\b", text))
+                ram = bool(re.search(r"\b(?:ram|memory)\b", text))
+                if cpu or ram:
+                    history.resource = "both" if cpu and ram else "cpu" if cpu else "memory"
+                elif topic == "local command":
+                    history.resource = ""
+            elif topic != "resource follow-up":
+                history.resource = ""
             history.last_topic = topic
             history.last_answer = " ".join(parts + [clean]).strip()
     return clean
@@ -140,6 +172,9 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
         "oh",
         "i",
         "erm",
+        "in",
+        "on",
+        "at",
         "huh",
         "you",
         "the",
@@ -180,6 +215,42 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
     ):
         route("clarification")
         return "Tell me what you want done on the laptop and I'll help with the task."
+    if re.fullmatch(
+        r"(?:(?:fantastic|great|thanks|thank you) )?have a (?:nice|great|lovely|good) (?:day|night|evening)",
+        text,
+    ):
+        route("local command")
+        return "You too. Talk to you soon."
+    private = personal.respond(text)
+    if private is not None:
+        route("memory")
+        return private
+    resource = getattr(history, "resource", "")
+    if resource and re.search(
+        r"(?:what's|what is|which apps? (?:are|is)|what programs? (?:are|is)|who's) (?:taking|using|eating|hogging|consuming)(?: up)? (?:so much(?: of)?|the most(?: of)?|all(?: of)?|it|that|most)(?: (?:it|that|usage|of it|of that))?$",
+        text,
+    ):
+        route("resource follow-up")
+        if emit:
+            emit("Getting that.")
+        return " ".join(
+            computer.top_programs(x == "cpu", cancelled)
+            for x in (["cpu", "memory"] if resource == "both" else [resource])
+        )
+    if resource and re.search(r"(?:check it|check that|check again|check it again)$", text):
+        text = "check " + ("cpu and ram" if resource == "both" else resource) + " usage"
+    import projects
+
+    task = projects.respond(text, history, schedule, cancelled, emit)
+    if task is not None:
+        route(
+            "system status"
+            if "slow" in text and "why" in text
+            else "document"
+            if "pdf" in text
+            else "background"
+        )
+        return task
     terminal = agent.PREFIX.fullmatch(text)
     search = agent.SEARCH.fullmatch(text)
     if (
@@ -331,6 +402,7 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
         "Built-in tools handle file sizes, app usage, reminders, task lists, notes, battery, storage, "
         "and opening Calculator, Notepad, Paint, Task Manager or File Explorer."
     )
+    system += " " + personal.context()
     user = dict(role="user", content=text)
     data = dict(
         messages=[dict(role="system", content=system), *history[-12:], user],

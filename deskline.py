@@ -245,7 +245,15 @@ def dispatch(line):
     if not line.cid and not quiet.exists():
         message = schedule.due()
         if message:
-            line.ring(message)
+            import projects
+
+            if isinstance(message, projects.Briefing):
+                if projects.pending:
+                    schedule(10, message)
+                else:
+                    projects.start(schedule, lambda stopped: projects.briefing())
+            else:
+                line.ring(message)
 
 
 def run():

@@ -19,12 +19,17 @@ if (!(Test-Path $python)) {
     & .local\uv.exe venv --python 3.11 .local\env
     if ($LASTEXITCODE) { throw 'Python setup failed' }
 }
-& .local\uv.exe pip install --python $python psutil==7.2.2 tzdata==2026.6 requests==2.34.2 beautifulsoup4==4.15.0 faster-whisper==1.2.1 piper-tts==1.9.3 webrtcvad-wheels==2.0.14.post1 ifaddr==0.2.0 msvc-runtime==14.44.35112
+& .local\uv.exe pip install --python $python pypdf==7.4.2 psutil==7.2.2 tzdata==2026.6 requests==2.34.2 beautifulsoup4==4.15.0 faster-whisper==1.2.1 piper-tts==1.9.3 webrtcvad-wheels==2.0.14.post1 ifaddr==0.2.0 msvc-runtime==14.44.35112
 if ($LASTEXITCODE) { throw 'Python package setup failed' }
 Get-Asset https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cpu-x64.zip .local/llama.zip 569042E4175C4C478A426AED1D6493C658FE41AE4217B60791125D998FAA8E88
 $voiceUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx'
 Get-Asset $voiceUrl .local/voice.onnx 5EFE09E69902187827AF646E1A6E9D269DEE769F9877D17B16B1B46EEAAF019F
 Get-Asset "$voiceUrl.json" .local/voice.onnx.json EFE19C417BED055F2D69908248C6BA650FA135BC868B0E6ABB3DA181DAB690A0
+Get-Asset https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2 .local/kokoro.tar.bz2 986F8279096A8FEEBA7DEBBB229C9D878CB52CAED46AD53279B2A0557BF121D7
+if (!(Test-Path .local/kokoro-int8-multi-lang-v1_0/voices.bin)) {
+    & $python -c "import tarfile;tarfile.open('.local/kokoro.tar.bz2').extractall('.local',filter='data')"
+    if ($LASTEXITCODE) { throw 'Kokoro extraction failed' }
+}
 Get-Asset https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf .local/smart.gguf 3605803B982CB64AEAD44F6C1B2AE36E3ACDB41D8E46C8A94C6533BC4C67E597
 if (!(Test-Path .local/llama/llama-server.exe)) {
     Expand-Archive .local/llama.zip .local/llama -Force
