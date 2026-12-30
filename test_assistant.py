@@ -2,6 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import threading
+import queue
 from unittest.mock import Mock, patch
 
 import actions
@@ -12,6 +14,36 @@ import voice
 
 
 class AssistantTests(unittest.TestCase):
+    def test_interrupt_slow_lookup(self):
+        started, finish = threading.Event(), threading.Event()
+        def delayed(*args):
+            started.set()
+            finish.wait(2)
+        with patch('voice.lookup',delayed):
+            try:
+                with self.assertRaises(InterruptedError):
+                    voice.online_reply('weather',[],started.is_set)
+            finally:
+                finish.set()
+
+    def test_spoken_reminder_turn(self):
+        scheduler = Reminders()
+        output = queue.Queue()
+        settings = voice.SynthesisConfig(length_scale=1,noise_scale=0,noise_w_scale=0)
+        with patch.object(voice,'settings',settings),patch.object(deskline,'results',output),patch.object(deskline,'schedule',scheduler):
+            audio = voice.speak('remind me in ten minutes to check the oven')
+            deskline.process_turn(voice,Mock(epoch=3),3,None,audio,[])
+            parts = []
+            while True:
+                epoch, data, final = output.get_nowait()
+                self.assertEqual(epoch,3)
+                if final:
+                    break
+                parts.append(data)
+            self.assertGreater(len(b''.join(parts)),8000)
+            self.assertIn('check the oven',scheduler.manage('check my timer'))
+            self.assertIn('call',voice.recognize(b''.join(parts)))
+
     def test_no_delivery_in_quiet_mode(self):
         line = Mock(cid=None)
         reminders = Reminders()

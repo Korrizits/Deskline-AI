@@ -1,6 +1,7 @@
 import audioop
 from actions import act
 from online import lookup
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as LookupTimeout
 import json
 import re
 import time
@@ -42,13 +43,31 @@ def recognize(data):
     return ' '.join(text.split())
 
 
+web_workers = ThreadPoolExecutor(max_workers=2,thread_name_prefix='lookup')
+
+
+def online_reply(text,history,cancelled):
+    # A slow network request must not block recognition of an interruption.
+    if not cancelled:
+        return lookup(text,history)
+    request = web_workers.submit(lookup,text,tuple(history))
+    while not cancelled():
+        try:
+            return request.result(timeout=.05)
+        except LookupTimeout:
+            if request.done():
+                return request.result()
+    request.cancel()
+    raise InterruptedError
+
+
 def answer(text, history, schedule, emit=None, cancelled=None):
     if cancelled and cancelled():
         raise InterruptedError
     direct = act(text, schedule)
     if direct is not None:
         return direct
-    live = lookup(text,history)
+    live = online_reply(text,history,cancelled)
     if cancelled and cancelled():
         raise InterruptedError
     if live is not None:

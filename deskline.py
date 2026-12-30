@@ -20,45 +20,52 @@ trigger = Path('.local/ring')
 quiet = Path(__file__).resolve().parent / '.local' / 'quiet'
 
 
+def process_turn(voice, media, epoch, prompt, audio, history):
+    """Synthesize a turn incrementally. Only its original call may consume the audio."""
+    started = time.monotonic()
+    first_chunk = True
+
+    def cancelled():
+        return epoch != media.epoch
+
+    def deliver(text):
+        nonlocal first_chunk
+        if cancelled():
+            raise InterruptedError
+        if not text:
+            return
+        for data in voice.speech_chunks(text):
+            if cancelled():
+                raise InterruptedError
+            if first_chunk and audio:
+                print('First audio ready in',round(time.monotonic()-started,2),'seconds')
+            first_chunk = False
+            results.put((epoch,data,False))
+
+    if cancelled():
+        return
+    if audio:
+        text = voice.recognize(audio)
+        print('Recognized',len(text.split()),'words')
+        if cancelled():
+            return
+        prompt = voice.answer(text,history,schedule,deliver,cancelled) if text else 'Could you repeat that?'
+    deliver(prompt)
+    results.put((epoch,b'',True))
+
+
 def worker():
     import voice
     print('Speech ready')
     while True:
-        epoch, prompt, audio, history = jobs.get()
-        if epoch != media.epoch:
-            continue
+        job = jobs.get()
         try:
-            started = time.monotonic()
-            first_chunk = True
-
-            def deliver(text, final=False):
-                nonlocal first_chunk
-                if epoch != media.epoch:
-                    raise InterruptedError
-                if text:
-                    for data in voice.speech_chunks(text):
-                        if epoch != media.epoch:
-                            raise InterruptedError
-                        if first_chunk and audio:
-                            print('First audio ready in',round(time.monotonic()-started,2),'seconds')
-                        first_chunk = False
-                        results.put((epoch,data,False))
-                if final:
-                    results.put((epoch,b'',True))
-
-            if audio:
-                started = time.monotonic()
-                text = voice.recognize(audio)
-                print('Recognized',len(text.split()),'words')
-                if epoch != media.epoch:
-                    continue
-                prompt = voice.answer(text,history,schedule,deliver,lambda: epoch != media.epoch) if text else 'Could you repeat that?'
-            deliver(prompt,True)
+            process_turn(voice,media,*job)
         except InterruptedError:
             continue
         except Exception:
             traceback.print_exc()
-            results.put((epoch,voice.speak('Sorry, please try again.'),True))
+            results.put((job[0],voice.speak('Sorry, please try again.'),True))
 
 
 class Media:
