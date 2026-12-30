@@ -15,6 +15,8 @@ CODE = re.compile(
     r"|\b(?:this|the following|your|the) (?:powershell |terminal |shell |cmd )?(?:command|script|code)\s*(?:is|:|below|to run)"
     r"|\b(?:run|type|enter|paste|execute|use)\s+(?:(?:this|the|a|following)\s+){0,2}(?:powershell|cmd|shell|command|script|terminal)\b"
     r"|\b(?:get child ?item|select object|sort object|where object|invoke expression)\b"
+    r"|(?:^|\s)(?:whoami\b|netstat\b|(?:ls|ps|df|du|grep|curl|wget)\s+-)"
+    r"|(?:^|:\s*|\brun\s+)echo\s+[%$'\"a-z0-9]"
     r"|(?:^|\s)(?:dir /|cmd /|cd [./\\]|echo %|tasklist\b|ipconfig\b|systeminfo\b|"
     r"python(?:\.exe)? -|pip install |npm (?:install|run) |git (?:status|clone|pull|push|checkout)\b)"
     r"|\b(?:command|script|tool|function|arguments|tool_call)\s*[:=]"

@@ -225,3 +225,9 @@ class ConversationTests(unittest.TestCase):
     def test_recognition_correction_is_specific_to_resources(self):
         self.assertEqual(computer.normalize("what's fusing my memory"), "what's using my memory")
         self.assertEqual(computer.normalize("what's fusing hydrogen"), "what's fusing hydrogen")
+
+    def test_short_shell_commands(self):
+        for text in ("whoami", "ls -la", "echo Hello", "netstat -ano", "Get\u2011Process"):
+            self.assertTrue(is_code(text), text)
+        self.assertFalse(is_code("I found 3 documents in Downloads."))
+        self.assertFalse(is_code("An echo is reflected sound."))
