@@ -27,6 +27,41 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(sip.audio_port(sip.sdp()), 18000)
         self.assertIsNone(sip.audio_port("m=audio 2222 RTP/AVP 8\r\n"))
 
+    def test_busy_retry_uses_original_transaction(self):
+        with patch("sip.socket.socket") as sock, patch("builtins.print"):
+            start, stop = Mock(), Mock()
+            line = sip.Line(start, stop)
+            line.ring("First")
+            transport = sock.return_value
+            invite = sip.parse(transport.sendto.call_args.args[0])[1]
+            response = sip.wire(
+                "SIP/2.0 486 Busy Here",
+                {"Call-ID": line.cid, "CSeq": "1 INVITE", "To": "<sip:100@phone>;tag=busy"},
+            )
+            transport.recvfrom.return_value = (response, line.peer)
+            line.receive()
+            ack = transport.sendto.call_args.args[0]
+            self.assertEqual(sip.parse(ack)[1]["via"], invite["via"])
+            self.assertIsNone(line.cid)
+            line.ring("Second")
+            second = line.cid
+            line.receive()
+            self.assertEqual(transport.sendto.call_args.args[0], ack)
+            self.assertEqual(line.cid, second)
+            start.assert_not_called()
+            stop.assert_called_once()
+
+    def test_malformed_requests_do_not_disrupt_a_call(self):
+        with patch("sip.socket.socket") as sock, patch("builtins.print"):
+            line = sip.Line(Mock(), Mock())
+            line.ring("Test")
+            current = line.cid
+            for raw in (b"", b"REGISTER sip:x SIP/2.0", b"SIP/2.0 invalid"):
+                sock.return_value.recvfrom.return_value = (raw, line.peer)
+                line.receive()
+            self.assertEqual(line.cid, current)
+            self.assertFalse(line.active)
+
     def test_outgoing_dialog(self):
         with patch("sip.socket.socket") as sock, patch("builtins.print"):
             start, stop = Mock(), Mock()

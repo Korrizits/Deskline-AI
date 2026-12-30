@@ -53,17 +53,19 @@ class Line:
         self.uri = f"sip:100@{PHONE}:5060"
         self.cid = None
         self.cache = {}
+        self.rejected = {}
+        self.outgoing = False
         self.active = False
 
     def send(self, data):
         self.sock.sendto(data, self.peer)
 
-    def request(self, method):
+    def request(self, method, *, rejected=False):
         return wire(
             f"{method} {self.uri} SIP/2.0",
             {
                 "Via": f"SIP/2.0/UDP {HOST}:5060;branch=z9hG4bK"
-                + (self.branch if method in ("INVITE", "CANCEL") else token()),
+                + (self.branch if method in ("INVITE", "CANCEL") or rejected else token()),
                 "Max-Forwards": 70,
                 "From": self.local,
                 "To": self.remote,
@@ -76,6 +78,9 @@ class Line:
         )
 
     def ring(self, message):
+        if self.cid:
+            raise RuntimeError("Cannot replace an active call")
+        self.outgoing = True
         self.cid, self.branch = token(), token()
         self.local = f'"Deskline" {self.contact};tag={token()}'
         self.remote = f"<sip:100@{HOST}>"
@@ -98,6 +103,7 @@ class Line:
 
     def end(self):
         self.stop()
+        self.outgoing = False
         self.cid = None
         self.active = False
         print("Call ended", flush=True)
@@ -107,19 +113,35 @@ class Line:
         if addr[0] != PHONE:
             return
         parts, h, body = parse(raw)
+        if len(parts) < 2 or not all(h.get(k) for k in ("call-id", "cseq", "to")):
+            return
         method = parts[0]
+        if method != "SIP/2.0" and not all(h.get(k) for k in ("from", "via")):
+            return
+        if method == "REGISTER" and "contact" not in h:
+            return
         cid = h["call-id"]
         print(method, parts[1], h["cseq"], flush=True)
         if method == "SIP/2.0":
-            if cid != self.cid or not h["cseq"].endswith("INVITE"):
+            if h["cseq"] != "1 INVITE" or not re.fullmatch("[1-6][0-9]{2}", parts[1]):
+                return
+            now = time.monotonic()
+            self.rejected = {k: v for k, v in self.rejected.items() if v[0] > now}
+            if cid in self.rejected and int(parts[1]) >= 300:
+                self.sock.sendto(self.rejected[cid][1], addr)
+                return
+            if cid != self.cid or not self.outgoing:
                 return
             code = int(parts[1])
             self.retry = float("inf")
             if code < 200:
                 return
             self.remote = h["to"]
-            self.send(self.request("ACK"))
+            ack = self.request("ACK", rejected=code >= 300)
+            self.send(ack)
             if code >= 300:
+                # The same INVITE transaction may be retried after our first ACK is lost.
+                self.rejected[cid] = (now + 32, ack)
                 self.end()
             elif not self.active:
                 port = audio_port(body)
@@ -151,8 +173,9 @@ class Line:
         status, payload = "200 OK", ""
         begin = None
         if method == "REGISTER":
-            self.peer = addr
-            self.uri = f"sip:100@{PHONE}:{addr[1]}"
+            if not self.cid:
+                self.peer = addr
+                self.uri = f"sip:100@{PHONE}:{addr[1]}"
             expires = "0" if h.get("expires") == "0" or "expires=0" in h["contact"] else "300"
             headers["Contact"] = h["contact"].split(";expires=")[0] + ";expires=" + expires
             headers["Expires"] = expires
