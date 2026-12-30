@@ -1,6 +1,6 @@
 # Rebuild the VVX 250 wallpaper. Keep the top, bottom and left clear for Poly labels.
 Add-Type -AssemblyName System.Drawing
-$bmp = [Drawing.Bitmap]::new(320,240)
+$bmp = [Drawing.Bitmap]::new(320,240,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
 $g = [Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = 'AntiAlias'
 $g.TextRenderingHint = 'AntiAliasGridFit'
@@ -26,5 +26,6 @@ $center = [Drawing.StringFormat]::new()
 $center.Alignment='Center'
 $g.DrawString("Deskline",$font,[Drawing.Brushes]::White,235,112,$center)
 $g.DrawString("DIAL  101",$small,$mint,235,144,$center)
+$bmp.Save((Join-Path $PSScriptRoot 'deskline.bmp'),[Drawing.Imaging.ImageFormat]::Bmp)
 $bmp.Save((Join-Path $PSScriptRoot 'deskline.jpg'),[Drawing.Imaging.ImageFormat]::Jpeg)
 foreach ($resource in @($center,$wave,$small,$font,$mint,$gradient,$g,$bmp)) {$resource.Dispose()}

@@ -26,7 +26,7 @@ Say **hang up**, **end this call** or **goodbye**. Deskline says goodbye and dis
 
 ### The phone screen
 
-The VVX 250 gets a [320 by 240 wallpaper](deskline.jpg), a Leon line label and a Deskline idle soft key for extension 101. [screen.ps1](screen.ps1) rebuilds the wallpaper. The provisioning server serves the image only to the handset. To request a configuration refresh while idle, create an empty .local/refresh-screen file. The phone may restart to apply changes. Dialing 101 still works without the soft key.
+The VVX 250 configuration requests a [320 by 240 wallpaper](deskline.jpg), a Leon line label, teal soft keys and a Deskline shortcut for extension 101. The phone downloads a 24-bit bitmap from the second image slot. The JPEG is a preview. A successful download in the provisioning log confirms delivery only. Check the Lines screen on the handset to verify the result. [screen.ps1](screen.ps1) rebuilds the wallpaper. The provisioning server serves the image only to the handset. To request a configuration refresh while idle, create an empty .local/refresh-screen file. The phone may restart to apply changes. Dialing 101 still works without the soft key.
 
 ### T3 Code
 

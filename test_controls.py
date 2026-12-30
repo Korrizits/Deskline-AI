@@ -2,6 +2,8 @@
 
 from pathlib import Path
 import unittest
+import io
+import struct
 from tempfile import TemporaryDirectory
 from unittest.mock import patch, Mock
 from xml.etree import ElementTree
@@ -28,9 +30,15 @@ class PhoneControls(unittest.TestCase):
     def test_config(self):
         config = ElementTree.fromstring(provision.CONFIG)
         self.assertEqual(config.find("reg").get("reg.1.address"), "100")
+        self.assertEqual(config.find("reg").get("reg.1.label"), "Leon")
+        self.assertEqual(config.find("bg").get("bg.color.selection"), "3,2")
         self.assertEqual(config.find("softkey").get("softkey.1.action"), "101$Tinvite$")
-        self.assertTrue(config.find("bg").get("bg.color.bm.1.name").endswith("/deskline.jpg"))
+        self.assertTrue(config.find("bg").get("bg.color.bm.2.name").endswith("/deskline.bmp"))
         self.assertTrue(Path("deskline.jpg").read_bytes().startswith(b"\xff\xd8"))
+        bmp = Path("deskline.bmp").read_bytes()
+        self.assertEqual(bmp[:2], b"BM")
+
+        self.assertEqual(struct.unpack_from("<iiHH", bmp, 18), (320, 240, 1, 24))
         with patch("sip.socket.socket"):
             line = sip.Line(Mock(), Mock())
             line.cid = "active"
@@ -39,6 +47,18 @@ class PhoneControls(unittest.TestCase):
             line.cid = None
             line.refresh()
             self.assertIn(b"Event: check-sync", line.sock.sendto.call_args.args[0])
+
+    def test_wallpaper_delivery(self):
+        handler = Mock(
+            client_address=(provision.PHONE, 49152), path="/deskline.bmp", wfile=io.BytesIO()
+        )
+        provision.Provision.do_GET(handler)
+        handler.send_response.assert_called_once_with(200)
+        handler.send_header.assert_any_call("Content-Type", "image/bmp")
+        self.assertEqual(handler.wfile.getvalue(), Path("deskline.bmp").read_bytes())
+        handler.client_address = ("127.0.0.1", 49152)
+        provision.Provision.do_GET(handler)
+        handler.send_error.assert_called_once_with(403)
 
     def test_submission(self):
         with (
