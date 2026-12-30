@@ -60,10 +60,10 @@ def serve():
     threading.Thread(target=http.serve_forever, daemon=True).start()
     with s.socket(s.AF_INET,s.SOCK_DGRAM) as sock:
         sock.setsockopt(s.SOL_SOCKET,s.SO_BROADCAST,1)
-        import ifaddr, struct
+        import ifaddr
         index = next(a.index for a in ifaddr.get_adapters() if any(i.ip == HOST for i in a.ips))
         sock.setsockopt(s.IPPROTO_IP, 28, 1)  # IP_IFLIST
-        sock.setsockopt(s.IPPROTO_IP, 29, struct.pack('!I', index))
+        sock.setsockopt(s.IPPROTO_IP, 29, index)
         sock.bind(('',67))
 
         while True:
@@ -76,4 +76,5 @@ def serve():
 
 if __name__ == '__main__':
     serve()
+
 
