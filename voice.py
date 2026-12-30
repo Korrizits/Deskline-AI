@@ -47,15 +47,15 @@ def answer(text, history, schedule, emit=None):
         return direct
     system = (
         "You're Deskline, a sharp, curious, witty voice assistant on a Windows laptop. "
-        "Answer the actual question directly. Give a short first sentence, then useful detail "
-        "in two more spoken sentences. Use plain English, no lists or markdown. "
+        "Answer the actual question directly. Start with a direct answer under ten words. Add detail only when useful "
+        "in up to two more sentences. Use plain English, no lists or markdown. "
         "If unsure, say so. You are offline. Never invent live information or claim to have "
         "performed an action. Built-in commands handle timers, notes, battery, storage, "
         "and opening Calculator, Notepad, Paint, Task Manager or File Explorer."
     )
     user = dict(role='user', content=text)
     data = dict(messages=[dict(role='system',content=system),*history[-12:],user],
-                max_tokens=144,temperature=0.45,stream=True,repeat_penalty=1.1)
+                max_tokens=112,temperature=0.45,stream=True,repeat_penalty=1.1)
     return generate(data,history,user,emit)
 
 
@@ -72,7 +72,9 @@ def generate(data, history, user, emit=None):
             delta = json.loads(line[6:])['choices'][0]['delta'].get('content') or ''
             result += delta
             pending += delta
-            if emit and re.search(r'[.!?;:,]\s*$',pending) and len(pending)>22:
+            sentence = re.search(r'(?<!\d)[.!?]\s*$',pending)
+            phrase = len(pending)>28 and re.search(r'[,;:]\s*$',pending)
+            if emit and (sentence or phrase):
                 emit(pending.strip())
                 pending = ''
     if not result.strip():

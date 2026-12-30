@@ -4,6 +4,14 @@ Turn a **Poly VVX 250** into a local voice assistant for Windows. Dial **101** t
 
 > **Hardware tested** — The handset acquired a lease, fetched its settings, registered, and exchanged audio on calls in both directions. Recognition varies with background noise. Wait for the greeting to finish and speak one request at a time.
 
+## What a call sounds like
+
+> **You** ? Why is the sky blue?
+> **Deskline** ? Air molecules scatter blue light more strongly than red light, so blue reaches you from all over the sky.
+> **You** ? Then why do sunsets look red?
+
+This example illustrates a follow-up. Deskline keeps the last six question-and-answer pairs in memory for the current call. It starts speaking as the model generates its answer. Time, notes, and other built-in tools skip the language model.
+
 ## Connect the phone
 
 ```text
@@ -50,16 +58,20 @@ Keep Windows awake and Deskline running for incoming calls and scheduled callbac
 | “Call me in ten seconds to check the oven” | Rings extension 100 and reads the reminder |
 | “Why is the sky blue?” | Generates a short spoken answer |
 
-Callbacks accept **one through twenty** seconds, minutes, or hours. After you hear the confirmation, hang up. If a call is still active when a reminder comes due, Deskline waits until the line is free. Pending reminders live in memory and expire when Deskline exits. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
+Use seconds, minutes, or hours up to **24 hours**. Numbers above twenty must transcribe as digits. After you hear the confirmation, hang up. If a call is still active when a reminder comes due, Deskline waits until the line is free. Pending reminders live in memory and expire when Deskline exits. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
 
 ## How it works
+
+The Windows build uses Python 3.11, a CPU-only model server, and Windows speech synthesis. The model and recognition weights total about 2.65 GB. Allow several additional gigabytes for the runtime and installer. The model has no live web access. It can explain topics and help draft plans, but it can make factual errors.
+
+Voice commands are matched against [a fixed set of actions](actions.py). The model cannot run a shell, delete files, or grant itself administrator privileges. Anyone who can use the handset can hear saved notes. Notes stay on disk until you remove them.
 
 | Component | Role |
 | --- | --- |
 | [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
 | [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
 | [Voice processing](voice.py) | Whisper base.en recognizes English speech locally. Windows SAPI speaks the reply |
-| Local model | llama.cpp serves Qwen3 0.6B (Q8_0) on `127.0.0.1:8177` |
+| Local model | llama.cpp serves [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) (Q4_K_M) on `127.0.0.1:8178` |
 | [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
 
 ### Privacy and limits
@@ -77,7 +89,7 @@ With Deskline running, use these PowerShell commands from the project folder.
 Get-Content .\.local\calls.log -Tail 20 -Wait
 ```
 
-The tests use synthetic speech encoded like a phone call. They check the local model, callbacks, application selection, and parts of SIP and DHCP. App launches are mocked. The second command follows live call events. Press Ctrl+C to stop watching.
+The tests use synthetic speech encoded like a phone call. They check callbacks, application selection, and parts of SIP and DHCP. For two extra conversation tests, set `$env:DESKLINE_MODEL_TESTS = '1'` before running the suite while the phone is idle. The model handles one request at a time. App launches are mocked. The second command follows live call events. Press Ctrl+C to stop watching.
 
 A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`. The reply timer measures processing after speech detection. It excludes the pause that marks the end of your sentence. Logs stay in `.local` and can include network addresses and device identifiers.
 
@@ -91,7 +103,7 @@ A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`
 | Phone has an address but no Deskline line | Confirm the phone has `192.168.247.2`. Check for HTTP requests for the phone's configuration and `deskline.cfg` on TCP 8088. |
 | Handset never rings | Check that Do Not Disturb is off and the handset is on the cradle. SIP response 486 means the phone reported busy. |
 | Dialing 101 fails or audio is silent | Check SIP registration on UDP 5060, RTP on UDP 18000, and support for PCMU. Keep the firewall enabled and inspect the **Deskline dedicated phone** rules. |
-| Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8177`. The time command bypasses the model. |
+| Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8178`. The time command bypasses the model. |
 
 ### Restore the adapter
 

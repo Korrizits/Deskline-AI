@@ -1,8 +1,12 @@
 """Offline checks. Run with the installed environment while llama.cpp is running."""
+import os
 import unittest
 from unittest.mock import Mock, patch
 import socket
 import deskline
+import actions
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 
 import provision
@@ -89,6 +93,38 @@ class VoiceTests(unittest.TestCase):
             deskline.dispatch(line)
             line.ring.assert_called_once_with('check the oven')
 
+    def test_tools(self):
+        with TemporaryDirectory() as folder, patch.object(actions,'NOTES',Path(folder)/'notes'):
+            self.assertEqual(actions.act('read my notes',None),'No notes yet.')
+            actions.act('take a note buy milk',None)
+            self.assertEqual(actions.act('read my last note',None),'buy milk')
+        self.assertEqual(actions.act('what is 12x7',None),'84.')
+        self.assertIn('zero',actions.act('what is 1 divided by 0',None))
+        schedule = Mock()
+        actions.act('remind me to check the oven in 30 minutes',schedule)
+        schedule.assert_called_once_with(1800,'check the oven')
+        self.assertIn('free',actions.act('how much storage is left',None))
+        self.assertIsNone(actions.act('open powershell',None))
+
+    @unittest.skipUnless(os.getenv('DESKLINE_MODEL_TESTS') == '1', 'requires an idle model server')
+    def test_streamed_followup(self):
+        history = []
+        for question, target in [('what is the capital of france','paris'),
+                                 ('which river runs through that city','seine')]:
+            chunks = []
+            start = time.monotonic()
+            def speak_chunk(text):
+                self.assertTrue(voice.speak(text))
+                if not chunks:
+                    print('First speech',round(time.monotonic()-start,2),'seconds')
+                chunks.append(text)
+            tail = voice.answer(question,history,Mock(),speak_chunk)
+            if tail:
+                speak_chunk(tail)
+            self.assertIn(target,' '.join(chunks).lower())
+        self.assertEqual(len(history),4)
+
+    @unittest.skipUnless(os.getenv('DESKLINE_MODEL_TESTS') == '1', 'requires an idle model server')
     def test_conversation(self):
         for phrase in ('what time is it','what can you do','what is the capital of france'):
             start = time.monotonic()
