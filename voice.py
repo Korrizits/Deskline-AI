@@ -9,51 +9,59 @@ import urllib.request
 
 import os
 import numpy as np
-runtime = os.add_dll_directory(os.path.abspath('.local/llama'))
+
+runtime = os.add_dll_directory(os.path.abspath(".local/llama"))
 from faster_whisper import WhisperModel
 from piper_tts import PiperVoice, SynthesisConfig
 
-model = WhisperModel('.local/base.en', device='cpu', compute_type='int8', cpu_threads=5,
-                     local_files_only=True)
-speaker = PiperVoice.load('.local/voice.onnx')
+model = WhisperModel(
+    ".local/base.en", device="cpu", compute_type="int8", cpu_threads=5, local_files_only=True
+)
+speaker = PiperVoice.load(".local/voice.onnx")
 settings = SynthesisConfig(length_scale=0.96, noise_scale=0.55)
 
 
 def speech_chunks(text):
     for piece in speaker.synthesize(text, syn_config=settings):
-        pcm = audioop.ratecv(piece.audio_int16_bytes,2,1,piece.sample_rate,8000,None)[0]
+        pcm = audioop.ratecv(piece.audio_int16_bytes, 2, 1, piece.sample_rate, 8000, None)[0]
         end = len(pcm)
-        while end > 1280 and audioop.rms(pcm[end-320:end],2) < 65:
+        while end > 1280 and audioop.rms(pcm[end - 320 : end], 2) < 65:
             end -= 320
-        yield audioop.lin2ulaw(pcm[:end+1280],2) + b'\xff'*400
+        yield audioop.lin2ulaw(pcm[: end + 1280], 2) + b"\xff" * 400
 
 
 def speak(text):
-    return b''.join(speech_chunks(text))
+    return b"".join(speech_chunks(text))
 
 
 def recognize(data):
-    pcm = audioop.ratecv(audioop.ulaw2lin(data,2),2,1,8000,16000,None)[0]
-    samples = np.frombuffer(pcm,dtype=np.int16).astype(np.float32) / 32768
-    segments,_ = model.transcribe(samples,language='en',beam_size=1,
-        condition_on_previous_text=False,temperature=0,without_timestamps=True,
-        max_new_tokens=80)
-    text = ' '.join(seg.text for seg in segments if seg.no_speech_prob < .8)
-    text = re.sub(r"[^a-z0-9' +*/-]+",' ',text.lower())
-    return ' '.join(text.split())
+    pcm = audioop.ratecv(audioop.ulaw2lin(data, 2), 2, 1, 8000, 16000, None)[0]
+    samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+    segments, _ = model.transcribe(
+        samples,
+        language="en",
+        beam_size=1,
+        condition_on_previous_text=False,
+        temperature=0,
+        without_timestamps=True,
+        max_new_tokens=80,
+    )
+    text = " ".join(seg.text for seg in segments if seg.no_speech_prob < 0.8)
+    text = re.sub(r"[^a-z0-9' +*/-]+", " ", text.lower())
+    return " ".join(text.split())
 
 
-web_workers = ThreadPoolExecutor(max_workers=2,thread_name_prefix='lookup')
+web_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lookup")
 
 
-def online_reply(text,history,cancelled):
+def online_reply(text, history, cancelled):
     # A slow network request must not block recognition of an interruption.
     if not cancelled:
-        return lookup(text,history)
-    request = web_workers.submit(lookup,text,tuple(history))
+        return lookup(text, history)
+    request = web_workers.submit(lookup, text, tuple(history))
     while not cancelled():
         try:
-            return request.result(timeout=.05)
+            return request.result(timeout=0.05)
         except LookupTimeout:
             if request.done():
                 return request.result()
@@ -67,11 +75,11 @@ def answer(text, history, schedule, emit=None, cancelled=None):
     direct = act(text, schedule)
     if direct is not None:
         return direct
-    live = online_reply(text,history,cancelled)
+    live = online_reply(text, history, cancelled)
     if cancelled and cancelled():
         raise InterruptedError
     if live is not None:
-        history.extend([dict(role='user',content=text),dict(role='assistant',content=live)])
+        history.extend([dict(role="user", content=text), dict(role="assistant", content=live)])
         del history[:-12]
         return live
     system = (
@@ -85,43 +93,52 @@ def answer(text, history, schedule, emit=None, cancelled=None):
         "performed an action. Built-in commands handle reminders, task lists, notes, battery, storage, "
         "and opening Calculator, Notepad, Paint, Task Manager or File Explorer."
     )
-    user = dict(role='user', content=text)
-    data = dict(messages=[dict(role='system',content=system),*history[-12:],user],
-                max_tokens=112,temperature=0.45,stream=True,repeat_penalty=1.1)
-    return generate(data,history,user,emit,cancelled)
+    user = dict(role="user", content=text)
+    data = dict(
+        messages=[dict(role="system", content=system), *history[-12:], user],
+        max_tokens=112,
+        temperature=0.45,
+        stream=True,
+        repeat_penalty=1.1,
+    )
+    return generate(data, history, user, emit, cancelled)
 
 
 def generate(data, history, user, emit=None, cancelled=None):
-    request = urllib.request.Request('http://127.0.0.1:8178/v1/chat/completions',
-        json.dumps(data).encode(), {'Content-Type':'application/json'})
-    result, pending = '', ''
-    with urllib.request.urlopen(request,timeout=25) as response:
+    request = urllib.request.Request(
+        "http://127.0.0.1:8178/v1/chat/completions",
+        json.dumps(data).encode(),
+        {"Content-Type": "application/json"},
+    )
+    result, pending = "", ""
+    with urllib.request.urlopen(request, timeout=25) as response:
         for line in response:
             if cancelled and cancelled():
                 raise InterruptedError
-            if line.startswith(b'data: [DONE]'):
+            if line.startswith(b"data: [DONE]"):
                 break
-            if not line.startswith(b'data: '):
+            if not line.startswith(b"data: "):
                 continue
-            delta = json.loads(line[6:])['choices'][0]['delta'].get('content') or ''
+            delta = json.loads(line[6:])["choices"][0]["delta"].get("content") or ""
             result += delta
             pending += delta
-            sentence = re.search(r'(?<!\d)[.!?]\s*$',pending)
-            phrase = len(pending)>28 and re.search(r'[,;:]\s*$',pending)
+            sentence = re.search(r"(?<!\d)[.!?]\s*$", pending)
+            phrase = len(pending) > 28 and re.search(r"[,;:]\s*$", pending)
             if emit and (sentence or phrase):
                 emit(pending.strip())
-                pending = ''
+                pending = ""
     if not result.strip():
-        return 'Could you say that another way?'
-    history.extend([user,dict(role='assistant',content=result.strip())])
+        return "Could you say that another way?"
+    history.extend([user, dict(role="assistant", content=result.strip())])
     del history[:-12]
     return pending.strip()
 
 
-if __name__ == '__main__':
-    for phrase in ['what time is it','call me in ten seconds','what is the capital of france']:
+if __name__ == "__main__":
+    for phrase in ["what time is it", "call me in ten seconds", "what is the capital of france"]:
         start = time.monotonic()
         audio = speak(phrase)
         heard = recognize(audio)
-        print(len(audio)/8000, heard, answer(heard,[],print), round(time.monotonic()-start,2))
-
+        print(
+            len(audio) / 8000, heard, answer(heard, [], print), round(time.monotonic() - start, 2)
+        )

@@ -1,4 +1,5 @@
 """Explicit, local voice actions. Generated model text never reaches this module."""
+
 import ctypes
 import datetime
 import operator
@@ -9,89 +10,125 @@ import shutil
 import subprocess
 from reminders import Reminders
 
-NOTES = Path('.local/notes.txt')
-TASKS = Path('.local/tasks.json')
-APPS = {'calculator':'System32/calc.exe', 'notepad':'System32/notepad.exe',
-        'note pad':'System32/notepad.exe', 'paint':'System32/mspaint.exe',
-        'file explorer':'explorer.exe', 'task manager':'System32/Taskmgr.exe'}
-NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split()
+NOTES = Path(".local/notes.txt")
+TASKS = Path(".local/tasks.json")
+APPS = {
+    "calculator": "System32/calc.exe",
+    "notepad": "System32/notepad.exe",
+    "note pad": "System32/notepad.exe",
+    "paint": "System32/mspaint.exe",
+    "file explorer": "explorer.exe",
+    "task manager": "System32/Taskmgr.exe",
+}
+NUMBERS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
 
 
 def number(word):
-    tens = {'twenty':20,'thirty':30,'forty':40,'fifty':50,'sixty':60,'seventy':70,'eighty':80,'ninety':90}
-    parts = word.replace('-',' ').split()
+    tens = {
+        "twenty": 20,
+        "thirty": 30,
+        "forty": 40,
+        "fifty": 50,
+        "sixty": 60,
+        "seventy": 70,
+        "eighty": 80,
+        "ninety": 90,
+    }
+    parts = word.replace("-", " ").split()
     if parts and parts[0] in tens:
-        if len(parts)==1:
+        if len(parts) == 1:
             return tens[parts[0]]
-        if len(parts)==2 and parts[1] in NUMBERS[1:10]:
-            return tens[parts[0]]+NUMBERS.index(parts[1])
-    if word in ('a','an'):
+        if len(parts) == 2 and parts[1] in NUMBERS[1:10]:
+            return tens[parts[0]] + NUMBERS.index(parts[1])
+    if word in ("a", "an"):
         return 1
     if word in NUMBERS:
         return NUMBERS.index(word)
-    if re.fullmatch('[0-9]{1,9}', word):
+    if re.fullmatch("[0-9]{1,9}", word):
         return int(word)
 
 
 def compute(text):
-    text = re.sub(r"^(?:what is|what's|calculate|how much is) ", '', text)
-    text = re.sub(r'(?<=\d)([x+*/-])(?=\d)',r' \1 ',text)
-    match = re.fullmatch(r'(\w+) (.+?) (\w+)',text)
+    text = re.sub(r"^(?:what is|what's|calculate|how much is) ", "", text)
+    text = re.sub(r"(?<=\d)([x+*/-])(?=\d)", r" \1 ", text)
+    match = re.fullmatch(r"(\w+) (.+?) (\w+)", text)
     if not match:
         return
     left, op, right = match.groups()
-    a,b = number(left),number(right)
-    operations = {'plus':operator.add,'+':operator.add,'minus':operator.sub,'-':operator.sub,
-                  'times':operator.mul,'multiplied by':operator.mul,'x':operator.mul,'*':operator.mul,
-                  'divided by':operator.truediv,'over':operator.truediv,'/':operator.truediv}
+    a, b = number(left), number(right)
+    operations = {
+        "plus": operator.add,
+        "+": operator.add,
+        "minus": operator.sub,
+        "-": operator.sub,
+        "times": operator.mul,
+        "multiplied by": operator.mul,
+        "x": operator.mul,
+        "*": operator.mul,
+        "divided by": operator.truediv,
+        "over": operator.truediv,
+        "/": operator.truediv,
+    }
     if a is not None and b is not None and op in operations:
         try:
-            value = operations[op](a,b)
-            return str(round(value,6))+'.'
+            value = operations[op](a, b)
+            return str(round(value, 6)) + "."
         except ZeroDivisionError:
-            return 'You cannot divide by zero.'
+            return "You cannot divide by zero."
 
 
 def battery():
-    status = (ctypes.c_ubyte*12)()
-    if not ctypes.windll.kernel32.GetSystemPowerStatus(status) or status[2]>100:
-        return 'Windows did not report a battery level.'
-    power = 'plugged in' if status[0]==1 else 'on battery'
-    return f'Battery is at {status[2]} percent, {power}.'
+    status = (ctypes.c_ubyte * 12)()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(status) or status[2] > 100:
+        return "Windows did not report a battery level."
+    power = "plugged in" if status[0] == 1 else "on battery"
+    return f"Battery is at {status[2]} percent, {power}."
 
 
 def tasks(text):
-    text = text.replace('to-do list','task list').replace('to do list','task list')
-    add = re.fullmatch(r'add (.+) to (?:my |the )?task list',text)
-    add = add or re.fullmatch(r'(?:add a task|create a task|new task)(?: to)? (.+)',text)
-    read = text in ('what are my tasks','list my tasks','read my tasks','read my task list',
-                    "what's on my task list",'what is on my task list','show my tasks')
-    done = re.fullmatch(r'(?:mark|complete|finish) task (?:number )?(\w+)(?: as)?(?: done| complete| completed)?',text)
+    text = text.replace("to-do list", "task list").replace("to do list", "task list")
+    add = re.fullmatch(r"add (.+) to (?:my |the )?task list", text)
+    add = add or re.fullmatch(r"(?:add a task|create a task|new task)(?: to)? (.+)", text)
+    read = text in (
+        "what are my tasks",
+        "list my tasks",
+        "read my tasks",
+        "read my task list",
+        "what's on my task list",
+        "what is on my task list",
+        "show my tasks",
+    )
+    done = re.fullmatch(
+        r"(?:mark|complete|finish) task (?:number )?(\w+)(?: as)?(?: done| complete| completed)?",
+        text,
+    )
     if not (add or read or done):
         return None
-    entries = json.loads(TASKS.read_text('utf8')) if TASKS.exists() else []
+    entries = json.loads(TASKS.read_text("utf8")) if TASKS.exists() else []
     if read:
         if not entries:
-            return 'Your task list is empty.'
-        return ' '.join(f'Task {i}. {item}.' for i,item in enumerate(entries[:5],1))
+            return "Your task list is empty."
+        return " ".join(f"Task {i}. {item}." for i, item in enumerate(entries[:5], 1))
     if add:
         entries.append(add[1])
-        response = f'Added task {len(entries)}. {add[1]}.'
+        response = f"Added task {len(entries)}. {add[1]}."
     else:
         index = number(done[1])
-        if not index or index>len(entries):
-            return 'I could not find that task number.'
-        response = 'Completed. '+entries.pop(index-1)
-    tmp = TASKS.with_suffix('.tmp')
-    tmp.write_text(json.dumps(entries),encoding='utf8')
+        if not index or index > len(entries):
+            return "I could not find that task number."
+        response = "Completed. " + entries.pop(index - 1)
+    tmp = TASKS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(entries), encoding="utf8")
     tmp.replace(TASKS)
     return response
 
 
 def act(text, schedule):
-    if text in ('can you call me','can you call me back','can you make calls'):
-        return 'Yes, I can ring this desk phone. Say call me in ten seconds, then hang up.'
-    text = re.sub(r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", '', text)
+    if text in ("can you call me", "can you call me back", "can you make calls"):
+        return "Yes, I can ring this desk phone. Say call me in ten seconds, then hang up."
+    text = re.sub(
+        r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", "", text
+    )
     task = tasks(text)
     if task is not None:
         return task
@@ -99,63 +136,99 @@ def act(text, schedule):
         managed = schedule.manage(text)
         if managed is not None:
             return managed
-    if text in ('stop','stop talking','quiet','never mind','nevermind','cancel that'):
-        return ''
-    if text in ('who are you','what are you',"what's your name",'what is your name'):
+    if text in ("stop", "stop talking", "quiet", "never mind", "nevermind", "cancel that"):
+        return ""
+    if text in ("who are you", "what are you", "what's your name", "what is your name"):
         return "I'm Deskline, your local AI assistant. Dial one oh one to reach me, or ask me to call you back."
-    if text in ('call me','call me back','ring me back'):
-        schedule(10,'Hi, this is Deskline calling you back.')
-        return 'Hang up and I will call you in ten seconds.'
-    if text in ('can you call me','can you call me back','can you make calls','how do i call you','how can i call you'):
-        return 'Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds.'
-    if text in ('help','what can you do','what can i say'):
-        return 'I can answer questions, check weather or news, look things up, manage tasks and notes, open apps, and call you back with reminders.'
-    if text in ('what time is it','tell me the time','time',"what's the time",'what is the time','what time is it right now'):
+    if text in ("call me", "call me back", "ring me back"):
+        schedule(10, "Hi, this is Deskline calling you back.")
+        return "Hang up and I will call you in ten seconds."
+    if text in (
+        "can you call me",
+        "can you call me back",
+        "can you make calls",
+        "how do i call you",
+        "how can i call you",
+    ):
+        return "Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds."
+    if text in ("help", "what can you do", "what can i say"):
+        return "I can answer questions, check weather or news, look things up, manage tasks and notes, open apps, and call you back with reminders."
+    if text in (
+        "what time is it",
+        "tell me the time",
+        "time",
+        "what's the time",
+        "what is the time",
+        "what time is it right now",
+    ):
         return datetime.datetime.now().strftime("It's %#I:%M %p.")
-    if text in ("what's the date",'what is the date','what day is it','what day is it today',"what's today's date",'date'):
-        return datetime.date.today().strftime('Today is %A, %B %#d, %Y.')
-    if 'battery' in text and re.search(r'\b(level|left|much|percentage|status|percent|remaining)\b',text):
+    if text in (
+        "what's the date",
+        "what is the date",
+        "what day is it",
+        "what day is it today",
+        "what's today's date",
+        "date",
+    ):
+        return datetime.date.today().strftime("Today is %A, %B %#d, %Y.")
+    if "battery" in text and re.search(
+        r"\b(level|left|much|percentage|status|percent|remaining)\b", text
+    ):
         return battery()
-    if re.search(r'\b(disk space|free space|storage)\b',text) and ('left' in text or 'free' in text or 'how much' in text):
-        return f'Your C drive has {shutil.disk_usage("C:/").free//2**30} gigabytes free.'
-    if text in ('read my notes','read my last note','read my note','what was my last note'):
-        lines = NOTES.read_text('utf8').splitlines() if NOTES.exists() else []
-        return ' '.join(lines[-3:] if text=='read my notes' else lines[-1:]) or 'No notes yet.'
-    note = re.fullmatch(r'(?:take a note|make a note|write down|remember that|save a note)(?: that)? (.+)',text)
+    if re.search(r"\b(disk space|free space|storage)\b", text) and (
+        "left" in text or "free" in text or "how much" in text
+    ):
+        return f"Your C drive has {shutil.disk_usage('C:/').free // 2**30} gigabytes free."
+    if text in ("read my notes", "read my last note", "read my note", "what was my last note"):
+        lines = NOTES.read_text("utf8").splitlines() if NOTES.exists() else []
+        return " ".join(lines[-3:] if text == "read my notes" else lines[-1:]) or "No notes yet."
+    note = re.fullmatch(
+        r"(?:take a note|make a note|write down|remember that|save a note)(?: that)? (.+)", text
+    )
     if note:
-        with NOTES.open('a',encoding='utf8') as out:
-            out.write(note[1]+'\n')
-        return 'Saved this note. '+note[1]
-    launch = re.fullmatch(r'(?:open|launch|start|pull up) (?:the )?(.+?)(?: for me)?',text)
+        with NOTES.open("a", encoding="utf8") as out:
+            out.write(note[1] + "\n")
+        return "Saved this note. " + note[1]
+    launch = re.fullmatch(r"(?:open|launch|start|pull up) (?:the )?(.+?)(?: for me)?", text)
     if launch and launch[1] in APPS:
-        subprocess.Popen(['C:/Windows/'+APPS[launch[1]]])
-        return 'Opening '+launch[1]
-    return reminder(text,schedule)
+        subprocess.Popen(["C:/Windows/" + APPS[launch[1]]])
+        return "Opening " + launch[1]
+    return reminder(text, schedule)
 
 
-def reminder(text,schedule):
-    if re.match(r'^(?:call|called|remind) (?:the|me|my|a) (?:back )?(?:in|and) ',text) and not text.startswith(('call me ','remind me ')):
-        return 'Did you want a callback? Please say, call me back in ten seconds.'
-    text = re.sub(r'\b(\d+|a|an|one|two|five|ten)[- ](second|minute|hour) timer\b',r'timer for \1 \2',text)
-    text = re.sub(r'^(?:call me (?:back )?(?:and |or )?remind me|set a reminder)', 'remind me',text)
-    text = re.sub(r'^remind me (?:in|for) ', 'remind me in ',text)
-    duration = r'([\w-]+(?: \w+)?) (seconds?|minutes?|hours?)'
-    prefix = r'(?:call me (?:back )?(?:in|and)|ring me (?:back )?in|remind me in|(?:set |start )?(?:a )?timer for) '
-    match = re.fullmatch(prefix+duration+r'(?: (?:to |about |for )?(.+))?',text)
+def reminder(text, schedule):
+    if re.match(
+        r"^(?:call|called|remind) (?:the|me|my|a) (?:back )?(?:in|and) ", text
+    ) and not text.startswith(("call me ", "remind me ")):
+        return "Did you want a callback? Please say, call me back in ten seconds."
+    text = re.sub(
+        r"\b(\d+|a|an|one|two|five|ten)[- ](second|minute|hour) timer\b", r"timer for \1 \2", text
+    )
+    text = re.sub(
+        r"^(?:call me (?:back )?(?:and |or )?remind me|set a reminder)", "remind me", text
+    )
+    text = re.sub(r"^remind me (?:in|for) ", "remind me in ", text)
+    duration = r"([\w-]+(?: \w+)?) (seconds?|minutes?|hours?)"
+    prefix = r"(?:call me (?:back )?(?:in|and)|ring me (?:back )?in|remind me in|(?:set |start )?(?:a )?timer for) "
+    match = re.fullmatch(prefix + duration + r"(?: (?:to |about |for )?(.+))?", text)
     if not match:
-        reverse = re.fullmatch(r'(?:remind me|call me(?: back)?) (?:to|about) (.+) in '+duration,text)
+        reverse = re.fullmatch(
+            r"(?:remind me|call me(?: back)?) (?:to|about) (.+) in " + duration, text
+        )
         if reverse:
-            return reminder(f'remind me in {reverse[2]} {reverse[3]} to {reverse[1]}',schedule)
-        if text.startswith(('remind me','set a timer','call me in','call me back in','ring me in')):
-            return 'Try saying, remind me in five minutes to check the oven.'
+            return reminder(f"remind me in {reverse[2]} {reverse[3]} to {reverse[1]}", schedule)
+        if text.startswith(
+            ("remind me", "set a timer", "call me in", "call me back in", "ring me in")
+        ):
+            return "Try saying, remind me in five minutes to check the oven."
         return compute(text)
-    amount,unit,message = match.groups()
+    amount, unit, message = match.groups()
     count = number(amount)
-    delay = (count or 0)*{'s':1,'m':60,'h':3600}[unit[0]]
+    delay = (count or 0) * {"s": 1, "m": 60, "h": 3600}[unit[0]]
     if not 1 <= delay <= 86400:
-        return 'Use a duration between one second and 24 hours.'
-    if message and re.match(r'^(?:and )?\d+ (?:hour|minute|second)',message):
-        return 'Please give the duration in one unit, like ninety minutes.'
-    schedule(delay,message or 'Your timer is up.')
-    purpose = ' to '+message if message else ''
-    return f'I will call you in {amount} {unit}{purpose}.'
+        return "Use a duration between one second and 24 hours."
+    if message and re.match(r"^(?:and )?\d+ (?:hour|minute|second)", message):
+        return "Please give the duration in one unit, like ninety minutes."
+    schedule(delay, message or "Your timer is up.")
+    purpose = " to " + message if message else ""
+    return f"I will call you in {amount} {unit}{purpose}."
