@@ -1,8 +1,7 @@
 import audioop
-import datetime
+from actions import act
 import json
 import re
-import subprocess
 import time
 import urllib.request
 
@@ -39,52 +38,48 @@ def recognize(data):
         condition_on_previous_text=False,temperature=0,without_timestamps=True,
         max_new_tokens=80)
     text = ' '.join(seg.text for seg in segments if seg.no_speech_prob < .8)
-    return re.sub(r"[^a-z0-9' ]+",' ',text.lower()).strip().replace('  ',' ')
+    return re.sub(r"[^a-z0-9' +*/-]+",' ',text.lower()).strip().replace('  ',' ')
 
 
-def answer(text, history, schedule):
-    text = re.sub(r'^(?:please |can you |could you )| please$', '', text)
-    if text in ('help','what can you do','what can i say'):
-        return 'Ask a question, say open calculator, or say call me in ten seconds.'
-    if text in ('what time is it','tell me the time','time'):
-        return datetime.datetime.now().strftime("It's %#I:%M %p.")
-    apps = {'open calculator':'calc.exe', 'open notepad':'notepad.exe'}
-    if text in apps:
-        subprocess.Popen(['C:/Windows/System32/'+apps[text]])
-        return 'Opening '+text[5:]
-    match = re.fullmatch(r'call me (?:back )?(?:in|and) (\w+) (seconds?|minutes?|hours?)(?: (?:to|about) (.+))?', text)
-    if match:
-        number, unit, message = match.groups()
-        words = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split()
-        count = int(number) if number.isdigit() else words.index(number) if number in words else 0
-        if 1 <= count <= 20:
-            schedule(count*{'s':1,'m':60,'h':3600}[unit[0]], message or 'Here is your scheduled call.')
-            return f'I will call you in {number} {unit}.'
-        return 'Please use a number from one to twenty.'
-    system = 'You are Deskline, a friendly phone assistant. Answer in one short spoken sentence. No formatting. You cannot execute actions or set reminders yourself.'
+def answer(text, history, schedule, emit=None):
+    direct = act(text, schedule)
+    if direct:
+        return direct
+    system = (
+        "You're Deskline, a sharp, curious, witty voice assistant on a Windows laptop. "
+        "Answer the actual question directly. Give a short first sentence, then useful detail "
+        "in two more spoken sentences. Use plain English, no lists or markdown. "
+        "If unsure, say so. You are offline. Never invent live information or claim to have "
+        "performed an action. Built-in commands handle timers, notes, battery, storage, "
+        "and opening Calculator, Notepad, Paint, Task Manager or File Explorer."
+    )
     user = dict(role='user', content=text)
-    data = dict(messages=[dict(role='system',content=system),*history[-6:],user],
-                max_tokens=64,temperature=0.35,stream=True)
-    return generate(data,history,user)
+    data = dict(messages=[dict(role='system',content=system),*history[-12:],user],
+                max_tokens=144,temperature=0.45,stream=True,repeat_penalty=1.1)
+    return generate(data,history,user,emit)
 
 
-def generate(data, history, user):
-    request = urllib.request.Request('http://127.0.0.1:8177/v1/chat/completions',
+def generate(data, history, user, emit=None):
+    request = urllib.request.Request('http://127.0.0.1:8178/v1/chat/completions',
         json.dumps(data).encode(), {'Content-Type':'application/json'})
-    result = ''
-    with urllib.request.urlopen(request,timeout=15) as response:
+    result, pending = '', ''
+    with urllib.request.urlopen(request,timeout=25) as response:
         for line in response:
             if line.startswith(b'data: [DONE]'):
                 break
-            if line.startswith(b'data: '):
-                result += json.loads(line[6:])['choices'][0]['delta'].get('content') or ''
-                if re.search(r'[.!?]\s*$', result) and len(result)>12:
-                    break
-    if history and result.strip() == history[-1]['content'].strip():
-        history.clear()
-        return 'Let me try again. Can you rephrase that?'
-    history.extend([user,dict(role='assistant',content=result)])
-    return result.strip() or 'Please try again.'
+            if not line.startswith(b'data: '):
+                continue
+            delta = json.loads(line[6:])['choices'][0]['delta'].get('content') or ''
+            result += delta
+            pending += delta
+            if emit and re.search(r'[.!?;:,]\s*$',pending) and len(pending)>22:
+                emit(pending.strip())
+                pending = ''
+    if not result.strip():
+        return 'Could you say that another way?'
+    history.extend([user,dict(role='assistant',content=result.strip())])
+    del history[:-12]
+    return pending.strip()
 
 
 if __name__ == '__main__':

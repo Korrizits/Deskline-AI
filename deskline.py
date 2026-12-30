@@ -28,19 +28,32 @@ def worker():
         if epoch != media.epoch:
             continue
         try:
+            started = time.monotonic()
+            first_chunk = True
+
+            def deliver(text, final=False):
+                nonlocal first_chunk
+                if epoch != media.epoch:
+                    raise InterruptedError
+                data = voice.speak(text) if text else b''
+                if first_chunk and audio:
+                    print('First audio ready in',round(time.monotonic()-started,2),'seconds')
+                first_chunk = False
+                results.put((epoch,data,final))
+
             if audio:
                 started = time.monotonic()
                 text = voice.recognize(audio)
                 print('Recognized',len(text.split()),'words')
                 if epoch != media.epoch:
                     continue
-                prompt = voice.answer(text,history,schedule) if text else 'Could you repeat that?'
-            results.put((epoch,voice.speak(prompt)))
-            if audio:
-                print('Reply ready in',round(time.monotonic()-started,2),'seconds')
+                prompt = voice.answer(text,history,schedule,deliver) if text else 'Could you repeat that?'
+            deliver(prompt,True)
+        except InterruptedError:
+            continue
         except Exception:
             traceback.print_exc()
-            results.put((epoch,voice.speak('Sorry, please try again.')))
+            results.put((epoch,voice.speak('Sorry, please try again.'),True))
 
 
 def schedule(delay,message):
@@ -77,10 +90,10 @@ class Media:
 
     def tick(self):
         while not results.empty():
-            epoch,data = results.get()
+            epoch,data,final = results.get()
             if epoch == self.epoch:
-                self.output = data
-                self.busy = False
+                self.output += data
+                self.busy = not final
                 print('Speaking',len(data)//8,'ms')
         now = time.monotonic()
         if not self.peer or now < self.due:

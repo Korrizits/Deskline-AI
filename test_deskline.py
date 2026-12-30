@@ -39,7 +39,7 @@ class PhoneTests(unittest.TestCase):
 
 class VoiceTests(unittest.TestCase):
     def test_commands(self):
-        with patch('voice.subprocess.Popen') as launch:
+        with patch('actions.subprocess.Popen') as launch:
             for app in ('calculator','notepad'):
                 text = voice.recognize(voice.speak('open '+app))
                 self.assertEqual(text,'open '+app)
@@ -58,7 +58,7 @@ class VoiceTests(unittest.TestCase):
             self.assertIn('I will call you',result)
             self.assertEqual(schedule.call_args.args[0],10)
         self.assertEqual(schedule.call_args.args[1],'check the oven')
-        voice.answer('call me in 21 hours',[],schedule)
+        voice.answer('call me in 25 hours',[],schedule)
         self.assertEqual(schedule.call_count,3)
 
     def test_handset_callback_pipeline(self):

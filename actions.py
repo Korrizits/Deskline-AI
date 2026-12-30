@@ -1,0 +1,91 @@
+"""Explicit, local voice actions. Generated model text never reaches this module."""
+import ctypes
+import datetime
+import operator
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+NOTES = Path('.local/notes.txt')
+APPS = {'calculator':'System32/calc.exe', 'notepad':'System32/notepad.exe',
+        'note pad':'System32/notepad.exe', 'paint':'System32/mspaint.exe',
+        'file explorer':'explorer.exe', 'task manager':'System32/Taskmgr.exe'}
+NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split()
+
+
+def number(word):
+    if word in ('a','an'):
+        return 1
+    if word in NUMBERS:
+        return NUMBERS.index(word)
+    if re.fullmatch('[0-9]{1,9}', word):
+        return int(word)
+
+
+def compute(text):
+    text = re.sub(r"^(?:what is|what's|calculate|how much is) ", '', text)
+    text = re.sub(r'(?<=\d)([x+*/-])(?=\d)',r' \1 ',text)
+    match = re.fullmatch(r'(\w+) (.+?) (\w+)',text)
+    if not match:
+        return
+    left, op, right = match.groups()
+    a,b = number(left),number(right)
+    operations = {'plus':operator.add,'+':operator.add,'minus':operator.sub,'-':operator.sub,
+                  'times':operator.mul,'multiplied by':operator.mul,'x':operator.mul,'*':operator.mul,
+                  'divided by':operator.truediv,'over':operator.truediv,'/':operator.truediv}
+    if a is not None and b is not None and op in operations:
+        try:
+            value = operations[op](a,b)
+            return str(round(value,6))+'.'
+        except ZeroDivisionError:
+            return 'You cannot divide by zero.'
+
+
+def battery():
+    status = (ctypes.c_ubyte*12)()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(status) or status[2]>100:
+        return 'Windows did not report a battery level.'
+    power = 'plugged in' if status[0]==1 else 'on battery'
+    return f'Battery is at {status[2]} percent, {power}.'
+
+
+def act(text, schedule):
+    text = re.sub(r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", '', text)
+    if text in ('help','what can you do','what can i say'):
+        return 'Ask me anything, set a timer, take a note, check battery, or open an app.'
+    if text in ('what time is it','tell me the time','time',"what's the time",'what is the time','what time is it right now'):
+        return datetime.datetime.now().strftime("It's %#I:%M %p.")
+    if text in ("what's the date",'what is the date','what day is it','what day is it today',"what's today's date",'date'):
+        return datetime.date.today().strftime('Today is %A, %B %#d, %Y.')
+    if 'battery' in text and re.search(r'\b(level|left|much|percentage|status|percent|remaining)\b',text):
+        return battery()
+    if re.search(r'\b(disk space|free space|storage)\b',text) and ('left' in text or 'free' in text or 'how much' in text):
+        return f'Your C drive has {shutil.disk_usage("C:/").free//2**30} gigabytes free.'
+    if text in ('read my notes','read my last note','read my note','what was my last note'):
+        lines = NOTES.read_text('utf8').splitlines() if NOTES.exists() else []
+        return ' '.join(lines[-3:] if text=='read my notes' else lines[-1:]) or 'No notes yet.'
+    note = re.fullmatch(r'(?:take a note|make a note|write down|remember that|save a note)(?: that)? (.+)',text)
+    if note:
+        with NOTES.open('a',encoding='utf8') as out:
+            out.write(note[1]+'\n')
+        return 'Saved this note. '+note[1]
+    launch = re.fullmatch(r'(?:open|launch|start|pull up) (?:the )?(.+?)(?: for me)?',text)
+    if launch and launch[1] in APPS:
+        subprocess.Popen(['C:/Windows/'+APPS[launch[1]]])
+        return 'Opening '+launch[1]
+    match = re.fullmatch(r'(?:call me (?:back )?(?:in|and)|remind me in|set (?:a )?timer for) (\w+) (seconds?|minutes?|hours?)(?: (?:to|about|for) (.+))?',text)
+    if not match:
+        reverse = re.fullmatch(r'remind me to (.+) in (\w+) (seconds?|minutes?|hours?)',text)
+        if reverse:
+            return act(f'remind me in {reverse[2]} {reverse[3]} to {reverse[1]}',schedule)
+        if text.startswith(('remind me','set a timer','call me in','call me back in')):
+            return 'Try saying, remind me in five minutes to check the oven.'
+        return compute(text)
+    amount,unit,message = match.groups()
+    count = number(amount)
+    delay = (count or 0)*{'s':1,'m':60,'h':3600}[unit[0]]
+    if not 1 <= delay <= 86400:
+        return 'Use a duration between one second and 24 hours.'
+    schedule(delay,message or 'Your timer is up.')
+    return f'I will call you in {amount} {unit}.'

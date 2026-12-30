@@ -22,7 +22,7 @@ if (!(Test-Path $python)) {
 & .local\uv.exe pip install --python $python faster-whisper==1.2.1 pywin32==312 ifaddr==0.2.0 msvc-runtime==14.44.35112
 if ($LASTEXITCODE) { throw 'Python package setup failed' }
 Get-Asset https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cpu-x64.zip .local/llama.zip 569042E4175C4C478A426AED1D6493C658FE41AE4217B60791125D998FAA8E88
-Get-Asset https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf .local/model.gguf 9465E63A22ADD5354D9BB4B99E90117043C7124007664907259BD16D043BB031
+Get-Asset https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf .local/smart.gguf 3605803B982CB64AEAD44F6C1B2AE36E3ACDB41D8E46C8A94C6533BC4C67E597
 if (!(Test-Path .local/llama/llama-server.exe)) {
     Expand-Archive .local/llama.zip .local/llama -Force
 }

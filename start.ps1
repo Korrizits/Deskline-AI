@@ -7,8 +7,8 @@ function Start-Component($Exe, $Arguments, $Log) {
     Start-Sleep -Seconds 2
     if ($p.HasExited) { throw (Get-Content ".local\$Log.err" -Raw) }
 }
-if (!(Get-NetTCPConnection -LocalPort 8177 -State Listen -ErrorAction SilentlyContinue)) {
-    Start-Component '.local\llama\llama-server.exe' '-m .local/model.gguf -c 2048 -t 6 -np 1 --host 127.0.0.1 --port 8177 --reasoning off' 'model'
+if (!(Get-NetTCPConnection -LocalPort 8178 -State Listen -ErrorAction SilentlyContinue)) {
+    Start-Component '.local\llama\llama-server.exe' '-m .local/smart.gguf -c 4096 -t 6 -np 1 --host 127.0.0.1 --port 8178' 'model'
 }
 for ($i=0; $i -lt 60; $i++) {
     if (Get-NetIPAddress -IPAddress 192.168.247.1 -AddressState Preferred -ErrorAction SilentlyContinue) { break }
