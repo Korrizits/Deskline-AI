@@ -20,18 +20,41 @@ class AgentTests(unittest.TestCase):
                 voice.answer(prompt, [], Mock())
                 self.assertEqual(task.call_args.args[1], shell)
 
-    def test_desktop_decision_per_step(self):
+    def test_single_review_for_complete_plan(self):
         with (
             patch(
                 "agent.complete",
-                side_effect=[dict(command="Get-Date"), dict(command="Get-Location")],
+                side_effect=[dict(commands=["Get-Date", "Get-Location"]), "Today is Friday."],
             ),
-            patch("agent.approve", side_effect=[True, False]) as consent,
+            patch("agent.approve", return_value=True) as consent,
             patch("agent.run_command", return_value=(0, "today")) as run,
         ):
-            agent.terminal("check the date and location", emit=Mock())
-            self.assertEqual(consent.call_count, 2)
-            self.assertEqual(run.call_count, 1)
+            emit = Mock()
+            answer = voice.answer("agent check the date and location", [], Mock(), emit)
+            emit.assert_called_once_with("Getting that.")
+            consent.assert_called_once()
+            self.assertIn("Get-Date", consent.call_args.args[2])
+            self.assertIn("Get-Location", consent.call_args.args[2])
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(answer, "Today is Friday.")
+
+    def test_builtin_status_skips_review(self):
+        with patch("agent.approve") as consent:
+            self.assertIn("CPU usage", voice.answer("powershell check cpu usage", [], Mock()))
+            consent.assert_not_called()
+
+    def test_no_spoken_command(self):
+        self.assertNotIn("Get-Date", agent.spoken_result("I ran Get-Date.", ["Get-Date"]))
+
+    def test_first_error_stops_plan(self):
+        with (
+            patch("agent.complete", return_value=dict(commands=["dir", "ver"])),
+            patch("agent.approve", return_value=True),
+            patch("agent.run_command", return_value=(1, "secret output")) as run,
+        ):
+            answer = agent.terminal("check", emit=Mock())
+            run.assert_called_once()
+            self.assertNotIn("secret", answer)
 
     def test_cancel_after_review(self):
         with patch("agent.approve", return_value=True), patch("agent.run_command") as run:

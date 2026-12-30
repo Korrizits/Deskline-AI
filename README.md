@@ -91,7 +91,7 @@ Simple tasks use [built-in commands](actions.py). The [local agent](agent.py) ha
 | --- | --- |
 | PowerShell, show the largest files in my Downloads folder | Qwen drafts a PowerShell command for desktop review |
 | Command prompt, show my Windows version | Uses CMD for this task |
-| Agent, check how much space my project uses | Plans up to three commands, reviewing each result |
+| Agent, check how much space my project uses | Reviews up to three steps together and stops on the first error |
 | Search the web for how solar panels work | Summarizes snippets from up to three different sites and names the sources |
 
 The phone and CLI use the same local Qwen server. This is a lightweight Python harness. It does not require OpenCode or a cloud account. From PowerShell in the repo, with Deskline running, try these commands.
@@ -104,7 +104,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 ps "Get-Proce
 powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 cmd "ver"
 ~~~
 
-**Review every terminal command.** The desktop prompt shows the command, shell, task and working directory. Run once authorizes just that command. Closing, rejecting or ignoring the prompt for 60 seconds cancels it. A spoken yes cannot approve execution. The ps and cmd modes submit your typed commands directly for review. Agent mode generates commands from natural language.
+Deskline says ?Getting that? and speaks a short result. Common status checks such as CPU usage, memory users, battery and Windows version use built-in functions without a popup.
+
+**Review a shell task once.** The desktop window shows the entire plan before anything runs. Run task authorizes only the displayed steps, in order. Closing, rejecting or ignoring the window for 60 seconds skips the whole task. A spoken yes cannot approve execution. The ps and cmd modes submit one typed command for review. Agent mode plans up to three commands and never adds new ones after approval.
 
 Commands run with the privileges of the account running Deskline. Start it as a normal user. A command can modify files, start programs or send data over the network. Only approve commands you understand. Shell output is passed to the local model for agent tasks and may be read back to the caller. Avoid sensitive information. Each step starts a fresh shell in the project directory with a 60-second timeout and a 4 MB output cutoff. Interactive prompts are unsupported. Interrupting cannot undo completed changes.
 

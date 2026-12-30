@@ -10,12 +10,12 @@ from tkinter.scrolledtext import ScrolledText
 def main():
     data = json.load(sys.stdin)
     window = tk.Tk()
-    window.title("Deskline | Command review")
+    window.title("Deskline | Task review")
     window.geometry("780x470")
     window.attributes("-topmost", True)
     panel = ttk.Frame(window, padding=18)
     panel.pack(fill="both", expand=True)
-    ttk.Label(panel, text="Review this command", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+    ttk.Label(panel, text="Review this task", font=("Segoe UI", 16, "bold")).pack(anchor="w")
     ttk.Label(panel, text=f"{data['shell']}   |   {data['cwd']}").pack(anchor="w", pady=6)
     ttk.Label(panel, text=data["task"], wraplength=730).pack(anchor="w", pady=6)
     box = ScrolledText(panel, font=("Consolas", 11), wrap="char", height=9)
@@ -24,7 +24,7 @@ def main():
     box.pack(fill="both", expand=True)
     ttk.Label(
         panel,
-        text="Runs as your Windows user. Results may be spoken on the phone. Reject if unsure.",
+        text="Approves all steps shown, once. Runs as your Windows user. Results may be spoken.",
     ).pack(anchor="w", pady=10)
     buttons = ttk.Frame(panel)
     buttons.pack(fill="x")
@@ -33,7 +33,7 @@ def main():
         print("approve", flush=True)
         window.destroy()
 
-    ttk.Button(buttons, text="Run once", command=allow).pack(side="right")
+    ttk.Button(buttons, text="Run task", command=allow).pack(side="right")
     reject = ttk.Button(buttons, text="Reject", command=window.destroy)
     reject.pack(side="right", padx=10)
     reject.focus_set()

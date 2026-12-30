@@ -3,6 +3,7 @@
 import ctypes
 import datetime
 import psutil
+import platform
 from zoneinfo import ZoneInfo
 import operator
 import json
@@ -132,6 +133,46 @@ def tasks(text):
     return response
 
 
+def quick_status(text):
+    if re.fullmatch(
+        r"(?:what's|what is|which apps are|what programs are) (?:using|taking up) (?:my |the |the most )?(?:memory|ram)",
+        text,
+    ):
+        totals = {}
+        for proc in psutil.process_iter(["name", "memory_info"]):
+            name = proc.info["name"]
+            info = proc.info["memory_info"]
+            if name and info and proc.pid:
+                totals[name] = totals.get(name, 0) + info.rss
+        top = sorted(totals, key=totals.get, reverse=True)[:3]
+        if top:
+            return (
+                "The biggest memory users are "
+                + ", ".join(
+                    f"{name.removesuffix('.exe')} at {round(totals[name] / 2**20)} megabytes"
+                    for name in top
+                )
+                + "."
+            )
+    if text in (
+        "show my windows version",
+        "windows version",
+        "what version of windows am i running",
+        "check my windows version",
+        "ver",
+    ):
+        return (
+            "Windows " + platform.release() + ", build " + platform.version().split(".")[-1] + "."
+        )
+    if text in ("check battery", "battery", "battery level", "show my battery"):
+        return battery()
+    if text in ("cpu", "check cpu", "show cpu", "cpu usage"):
+        return f"CPU usage is {round(psutil.cpu_percent(interval=0.2))} percent."
+    if text in ("memory", "ram", "check ram", "check memory"):
+        return f"Memory is {round(psutil.virtual_memory().percent)} percent used."
+    return None
+
+
 def act(text, schedule):
     if text in ("can you call me", "can you call me back", "can you make calls"):
         return "Yes, I can ring this desk phone. Say call me in ten seconds, then hang up."
@@ -177,6 +218,9 @@ def act(text, schedule):
                 f"Memory is {round(ram.percent)} percent used, with {ram.available / 2**30:.1f} gigabytes available."
             )
         return " ".join(status)
+    status = quick_status(text)
+    if status:
+        return status
     task = tasks(text)
     if task is not None:
         return task
