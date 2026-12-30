@@ -20,12 +20,26 @@ Start your next question while Deskline is speaking. Try "Wait, what time is it?
 
 Deskline holds playback briefly when it detects speech, keeps the beginning of your question and discards the old audio once it confirms you are talking. It checks for echoes against the last 400 milliseconds of playback. Background voices can still interrupt. Stopping speech cannot undo a completed action or cancel an existing reminder.
 
+### Alarms and answering callbacks
+
+Try **set an alarm for seven thirty AM**, **wake me up tomorrow at eight AM**, or **set an alarm in ten minutes to check the oven**. Deskline uses the same time zone as the spoken clock. Give AM or PM for clock times. The next occurrence is used unless you specify today or tomorrow. Ask **list my alarms**, **cancel the next alarm** or **cancel all alarms**.
+
+On outgoing calls Deskline asks **Hello, Leon. Are you there?** Say **hello**, **yes** or **I'm here** to hear the reason. It asks once more after eight seconds of silence and hangs up after about 30 seconds without an acknowledgment. Anyone who answers can acknowledge. There is no automatic redial. Say **snooze for five minutes** after hearing an alarm and hang up. Alarms are one-time calls. They wait for a free line and clear when Deskline stops. Keep the laptop awake.
+
+### Talking in a busy room
+
+Deskline listens while you talk and checks in once after a pause. It uses voice activity, echo checks, and a local comparison against a longer speech sample from the current call. The sample features are discarded at hang-up. Short requests, similar voices, or overlapping speakers can still confuse it.
+
+- Say **Deskline** before a request to get its attention and reset the speaker match.
+- Say **turn on focus mode** to require that name for requests on this call. You can still say **stop**.
+- Say **Deskline, turn off focus mode** to go back to ordinary conversation.
+
 ### Make it yours
 
 | Say this on 101 | What happens |
 | --- | --- |
-| Use the natural voice | Switches to local Kokoro 82M. The first sentence takes longer while it loads. |
-| Use the fast voice | Switches back to Piper, the default for quick replies. |
+| Use the natural voice | Uses the default local Kokoro 82M voice. Deskline warms it up at startup. |
+| Use the fast voice | Selects Piper for quicker replies. |
 | Be more concise | Changes the conversation style. Friendly, witty and detailed are also available. |
 | Remember that I have school at eight | Saves a fact across calls. Ask "What do you remember about me?" |
 | Forget the last memory | Removes the most recent fact. "Clear my memories" removes all saved facts. |
@@ -157,7 +171,7 @@ Commands run with the privileges of the account running Deskline. Start it as a 
 | --- | --- |
 | [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
 | [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
-| [Voice processing](voice.py) | Whisper small.en recognizes English speech locally. [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) synthesizes speech in memory |
+| [Voice processing](voice.py) | Whisper small.en recognizes English speech locally. [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) is the fallback when the default Kokoro voice is unavailable |
 | Local model | llama.cpp serves [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) (Q4_K_M) on `127.0.0.1:8178` |
 | [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
 

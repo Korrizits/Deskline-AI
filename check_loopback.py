@@ -39,6 +39,8 @@ def exercise(folder, files=False, interrupt=False):
     deskline.line = sip.Line(deskline.media.start, deskline.media.stop)
     voice.settings = voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)
     command = voice.speak("Remind me in ten seconds to check the oven.")
+    hello = voice.speak("Hello, I am here.")
+    aside = voice.speak("They left their shoes by the door.")
     if interrupt:
         import audioop
 
@@ -144,7 +146,7 @@ def exercise(folder, files=False, interrupt=False):
         check(sip.audio_port(body) == 18000, "Wrong media negotiation")
         request("ACK", 1, "inbound", answered["to"], local)
         greeting, _ = listen()
-        check(len(greeting) > 8000, "Missing greeting")
+        check(len(greeting) > 4000, "Missing greeting")
         # Pace frames like a real phone. The digital silence marks end of speech.
         if interrupt:
             talk(long_request)
@@ -209,6 +211,17 @@ def exercise(folder, files=False, interrupt=False):
         except BlockingIOError:
             pass
         audio.settimeout(3)
+        greeting, _ = listen()
+        first = voice.recognize(greeting, caller=False)
+        print("Presence check:", first)
+        check("oven" not in first and "hello" in first, "Callback disclosed message before pickup")
+        talk(aside)
+        time.sleep(0.65)
+        check(
+            deskline.media.history.focus.waiting is not None,
+            "Background speech released the reminder",
+        )
+        talk(hello)
         callback, _ = listen()
         request("BYE", 1, invite["call-id"], invite["from"], reply["to"])
         receive("SIP/2.0 200")

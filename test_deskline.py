@@ -78,7 +78,7 @@ class PhoneTests(unittest.TestCase):
             )
             line.receive()
             line.receive()
-            start.assert_called_once_with(18000, "Reminder")
+            start.assert_called_once_with(18000, "Reminder", callback=True)
             self.assertTrue(transport.sendto.call_args.args[0].startswith(b"ACK "))
 
 
