@@ -20,6 +20,20 @@ Start your next question while Deskline is speaking. Try "Wait, what time is it?
 
 Deskline holds playback briefly when it detects speech, keeps the beginning of your question and discards the old audio once it confirms you are talking. It checks for echoes against the last 400 milliseconds of playback. Background voices can still interrupt. Stopping speech cannot undo a completed action or cancel an existing reminder.
 
+### Ending a call
+
+Say **hang up**, **end this call** or **goodbye**. Deskline says goodbye and disconnects the call. Replace the receiver if you picked it up. In focus mode say **Deskline, hang up**.
+
+### The phone screen
+
+The VVX 250 gets a [320 by 240 wallpaper](deskline.jpg), a Leon line label and a Deskline idle soft key for extension 101. [screen.ps1](screen.ps1) rebuilds the wallpaper. The provisioning server serves the image only to the handset. To request a configuration refresh while idle, create an empty .local/refresh-screen file. The phone may restart to apply changes. Dialing 101 still works without the soft key.
+
+### T3 Code
+
+Use **open T3 Code** or **check T3 status** with the T3 desktop app running and its CLI installed. Deskline targets this repository. **Ask T3 Code to run the tests** starts a new coding task after desktop review. **T3 Code, follow up with fix the failing test** continues the last phone-created task. The CLI receives the approved prompt on standard input. Deskline speaks status and keeps raw thread output off the phone.
+
+T3 uses the project's configured provider and permissions. This can send data to a cloud provider, consume credits and modify files. Offline mode prevents submitting prompts. The local assistant and ordinary phone calls work without T3.
+
 ### Alarms and answering callbacks
 
 Try **set an alarm for seven thirty AM**, **wake me up tomorrow at eight AM**, or **set an alarm in ten minutes to check the oven**. Deskline uses the same time zone as the spoken clock. Give AM or PM for clock times. The next occurrence is used unless you specify today or tomorrow. Ask **list my alarms**, **cancel the next alarm** or **cancel all alarms**.
