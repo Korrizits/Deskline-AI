@@ -14,8 +14,18 @@ runtime = os.add_dll_directory(os.path.abspath(".local/llama"))
 from faster_whisper import WhisperModel
 from piper_tts import PiperVoice, SynthesisConfig
 
-model = WhisperModel(
-    ".local/base.en", device="cpu", compute_type="int8", cpu_threads=5, local_files_only=True
+
+class PhoneWhisper(WhisperModel):
+    """Avoid encoding 30 seconds of padding for a short, endpointed utterance."""
+
+    def encode(self, features):
+        # Keep the full utterance and at least two seconds of trailing context.
+        frames = getattr(self, "phone_frames", 3000)
+        return super().encode(np.ascontiguousarray(features[:, :frames]))
+
+
+model = PhoneWhisper(
+    ".local/small.en", device="cpu", compute_type="int8", cpu_threads=5, local_files_only=True
 )
 speaker = PiperVoice.load(".local/voice.onnx")
 settings = SynthesisConfig(length_scale=0.96, noise_scale=0.55)
@@ -37,10 +47,12 @@ def speak(text):
 def recognize(data):
     pcm = audioop.ratecv(audioop.ulaw2lin(data, 2), 2, 1, 8000, 16000, None)[0]
     samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+    # One recognition worker handles the single line. Inputs are capped at 15s.
+    model.phone_frames = min(3000, max(600, (len(data) // 8000 + 3) * 100))
     segments, _ = model.transcribe(
         samples,
         language="en",
-        beam_size=1,
+        beam_size=3,
         condition_on_previous_text=False,
         temperature=0,
         without_timestamps=True,
@@ -69,19 +81,69 @@ def online_reply(text, history, cancelled):
     raise InterruptedError
 
 
-def answer(text, history, schedule, emit=None, cancelled=None):
+def answer(text, history, schedule, emit=None, cancelled=None, route=None):
     if cancelled and cancelled():
         raise InterruptedError
+    text = re.sub(
+        r"^(?:(?:hey deskline|hey desk line|okay deskline|um|uh|hey|okay|ok) )+", "", text
+    )
+    if re.fullmatch(
+        r"(?:what (?:can|could) you (?:actually |really )?do(?: for me| right now| on this computer)?|what are your (?:abilities|features|capabilities)|what kinds? of (?:things|tasks) can you do|how can you help me)",
+        text,
+    ):
+        text = "what can you do"
+    if route:
+        route("local command")
+    if text in (
+        "give me a briefing",
+        "give me my briefing",
+        "what's my briefing",
+        "morning briefing",
+        "give me a morning briefing",
+        "give me a quick update",
+    ):
+        if route:
+            route("briefing")
+        sections = [act("what time is it", schedule), act("how much battery is left", schedule)]
+        if emit:
+            emit(" ".join(sections))
+            sections = []
+        forecast = online_reply("weather", history, cancelled)
+        sections.append(forecast)
+        sections.append(act("read my tasks", schedule))
+        return " ".join(sections)
+    if text in (
+        "what else can you do",
+        "give me some examples",
+        "what commands do you have",
+        "what can i ask you",
+        "what are some things you can do",
+    ):
+        return "Try give me a briefing, look up space news, add a task to water plants, or remind me in ten minutes to check the oven."
     direct = act(text, schedule)
     if direct is not None:
         return direct
+    if route:
+        route("online lookup")
     live = online_reply(text, history, cancelled)
     if cancelled and cancelled():
         raise InterruptedError
     if live is not None:
+        if route:
+            route(
+                "headlines"
+                if live.startswith("From Google News")
+                else "weather"
+                if "High of" in live
+                else "search"
+                if live.startswith(("According to", "From Wikipedia"))
+                else "online lookup"
+            )
         history.extend([dict(role="user", content=text), dict(role="assistant", content=live)])
         del history[:-12]
         return live
+    if route:
+        route("conversation")
     system = (
         "You're Deskline, a sharp, curious, witty personal AI assistant running locally on the user's Windows laptop. "
         "You are speaking over a Poly desk phone. They dial 101 to reach you. You can ring "

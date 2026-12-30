@@ -129,6 +129,23 @@ def act(text, schedule):
     text = re.sub(
         r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", "", text
     )
+    text = re.sub(r"^(?:i need you to|i want you to|would you mind|go ahead and) ", "", text)
+    text = re.sub(r"^(?:give me a call|call this phone|ring this phone)(?= in |$)", "call me", text)
+    text = re.sub(r"^set (?:me )?(?:a )?reminder for (.+?) from now", r"remind me in \1", text)
+    if text in (
+        "tell me what time it is",
+        "what's the current time",
+        "what is the current time",
+        "do you know what time it is",
+    ):
+        text = "what time is it"
+    if text in (
+        "what's my battery at",
+        "how charged is my laptop",
+        "what is my battery at",
+        "check my battery",
+    ):
+        return battery()
     task = tasks(text)
     if task is not None:
         return task

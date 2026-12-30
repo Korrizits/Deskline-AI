@@ -30,15 +30,15 @@ if (!(Test-Path .local/llama/llama-server.exe)) {
     Expand-Archive .local/llama.zip .local/llama -Force
 }
 Get-ChildItem .local/env -Recurse -Filter '*140*.dll' | Where-Object { !(Test-Path (Join-Path '.local/llama' $_.Name)) } | Copy-Item -Destination .local/llama
-New-Item -ItemType Directory -Force .local/base.en | Out-Null
+New-Item -ItemType Directory -Force .local/small.en | Out-Null
 $assets = @{
-    'config.json' = 'F3BC3821E9FC76A27BAE538E11AE5B677DCDD352B4600429CE7951D398569AEB'
-    'model.bin' = '2A166925539A16005F14FF328359F9B9ADB9DC4FB631BB3B227526862E93E2EF'
+    'config.json' = '666A9605530AC1F61FA8177F3702B4DACEC9966749E42610839FCC32661D5FAE'
+    'model.bin' = '62B2A45B05EE59ACB4A5341B33EE35E041395D378D418A18ACFE4C9E768EE37A'
     'tokenizer.json' = '929C5252409436DCE1B38A75D1ABBCB5E132D170D8E324E4E04ED915FA2D22DF'
     'vocabulary.txt' = 'FF77588746D3A2595D32AB5B69FFD7B95CE2441AC57533CB66FC3EB575A115CF'
 }
 foreach ($asset in $assets.Keys) {
-    Get-Asset "https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/$asset" ".local/base.en/$asset" $assets[$asset]
+    Get-Asset "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/$asset" ".local/small.en/$asset" $assets[$asset]
 }
 if (!(Get-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.247.1 -ErrorAction SilentlyContinue)) {
     $network = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File ""$PSScriptRoot\network.ps1""" -Wait -PassThru

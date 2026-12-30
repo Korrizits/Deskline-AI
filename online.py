@@ -161,6 +161,21 @@ def lookup(text, history=()):
         ):
             prior = re.sub(r"\b(today|tomorrow)\b", "", history[-2]["content"])
             text = prior.strip() + (" today" if "today" in text else " tomorrow")
+    text = re.sub(
+        r"^(?:tell me |check |find out )?(?:what (?:the )?weather (?:is|will be) like|what it's like outside|what the temperature is|how (?:hot|cold) it is)(?: outside)?\b",
+        "weather",
+        text,
+    )
+    text = re.sub(
+        r"^(?:what's|what is|whats) (?:it like outside|the temperature|the temp|the weather looking like)\b",
+        "weather",
+        text,
+    )
+    text = re.sub(
+        r"^(?:what's going on in the world|what's happening in the news|what's new in the news)(?: today)?$",
+        "latest news",
+        text,
+    )
     if Path(".local/offline").exists():
         if re.search(
             r"\b(weather|forecast|news|headlines|look up|search|google|online|will it rain)\b", text
