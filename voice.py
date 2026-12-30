@@ -48,7 +48,7 @@ def speak(text):
     return b"".join(speech_chunks(text))
 
 
-def recognize(data):
+def recognize(data, *, caller=True):
     pcm = audioop.ratecv(audioop.ulaw2lin(data, 2), 2, 1, 8000, 16000, None)[0]
     samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
     # One recognition worker handles the single line. Inputs are capped at 15s.
@@ -57,10 +57,13 @@ def recognize(data):
         samples,
         language="en",
         beam_size=3,
+        initial_prompt="RAM usage, CPU usage, Windows, files, Downloads, Desktop."
+        if caller
+        else None,
         condition_on_previous_text=False,
         temperature=0,
         without_timestamps=True,
-        max_new_tokens=80,
+        max_new_tokens=80 if caller else 180,
     )
     text = " ".join(seg.text for seg in segments if seg.no_speech_prob < 0.8)
     text = re.sub(r"[^a-z0-9' +*/-]+", " ", text.lower())
@@ -169,6 +172,16 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
         return "Tell me what you want done on the laptop and I'll help with the task."
     terminal = agent.PREFIX.fullmatch(text)
     search = agent.SEARCH.fullmatch(text)
+    if (
+        search
+        and re.match(
+            r"^(?:my |the |in my |in |through my )?(?:downloads|desktop|documents|pictures|music folder|videos folder|local files|computer|laptop|pc|files)\b",
+            search[1],
+        )
+        and not re.search(r"\b(?:web|internet|online|google)\b", text)
+    ):
+        text = "find " + search[1]
+        search = None
     request = terminal[2] if terminal else text
     if not search:
         if computer.needs_plan(request):

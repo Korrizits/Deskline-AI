@@ -74,6 +74,10 @@ class FileTests(unittest.TestCase):
         self.assertNotIn("Get-Process", text)
         self.assertNotIn("ps1", text)
 
+    def test_local_search_stays_private(self):
+        self.assertIn("test.wav", self.ask("search my downloads for the largest files"))
+        self.assertEqual(self.routes[-1], "files")
+
     def test_read_only(self):
         for text in (
             "delete my largest files",
@@ -192,6 +196,13 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(out, ["Getting that."])
             shell.assert_not_called()
 
+    def test_compound_readings_without_model(self):
+        with patch("agent.complete") as plan:
+            reply = voice.answer("check my cpu and ram", [], Mock())
+            self.assertIn("CPU", reply)
+            self.assertIn("Memory", reply)
+            plan.assert_not_called()
+
     def test_natural_computer_operation_uses_review(self):
         with (
             patch("agent.terminal", return_value="Done.") as shell,
@@ -205,3 +216,12 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(out, ["Getting that."])
             shell.assert_called_once()
             chat.assert_not_called()
+
+    def test_specs_and_general_questions(self):
+        self.assertIn("Windows", computer.inspect("how fast is my laptop"))
+        self.assertIn("Windows", computer.observe("specs"))
+        self.assertIsNone(computer.inspect("what is the difference between ram and storage"))
+
+    def test_recognition_correction_is_specific_to_resources(self):
+        self.assertEqual(computer.normalize("what's fusing my memory"), "what's using my memory")
+        self.assertEqual(computer.normalize("what's fusing hydrogen"), "what's fusing hydrogen")

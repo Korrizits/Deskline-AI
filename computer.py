@@ -36,8 +36,15 @@ def normalize(text):
     if half >= 2 and words[:half] == words[half:]:
         text = " ".join(words[:half])
     text = PREFIX.sub("", text)
+    text = re.sub(
+        r"^(what's|what is|which apps are) fusing (?=(?:my |the )?(?:memory|ram|cpu)\b)",
+        r"\1 using ",
+        text,
+    )
     return re.sub(
-        r"\b(?:rem|r a m|our am|realm) (?=usage|utilization|used|available|free)", "ram ", text
+        r"\b(?:rem|r a m|our am|realm|harem) (?=usage|utilization|used|available|free)",
+        "ram ",
+        text,
     )
 
 
@@ -121,6 +128,14 @@ def inspect(text, cancelled=None):
     text = normalize(text)
     if text.startswith(
         (
+            "explain ",
+            "compare ",
+            "what is the difference",
+            "what's the difference",
+            "what are the differences",
+            "how does ",
+            "what is a ",
+            "what is an ",
             "take a note",
             "remind me",
             "add ",
@@ -137,7 +152,7 @@ def inspect(text, cancelled=None):
         r"(?:how fast is|tell me about|what hardware is in) (?:my|this) (?:pc|laptop|computer|machine)",
         text,
     ):
-        text = "system specs"
+        text = "show system specs"
     if re.fullmatch(
         r"(?:what's|what is|show|tell me|check) (?:my |the )?(?:current |local )?ip address", text
     ):
@@ -359,7 +374,7 @@ def observe(check, cancelled=None):
     if check == "uptime":
         return inspect("uptime", cancelled)
     if check == "specs":
-        return inspect("system specs", cancelled)
+        return inspect("show system specs", cancelled)
     return quick_status(
         {"cpu_load": "cpu", "ram_usage": "ram", "windows_version": "windows version"}[check]
     )
@@ -368,7 +383,21 @@ def observe(check, cancelled=None):
 def run_status(text, cancelled, emit):
     if emit:
         emit("Getting that.")
-    checks = plan_status(text, cancelled)
+    # Directly resolve unambiguous compound requests instead of waiting on the LLM.
+    names = {
+        "ram_usage": r"\b(?:ram|memory)\b",
+        "cpu_load": r"\b(?:cpu|processor)\b",
+        "battery": r"\bbattery\b",
+        "disk_free": r"\b(?:storage|disk space|disk usage)\b",
+        "uptime": r"\buptime\b",
+        "windows_version": r"\bwindows version\b",
+    }
+    checks = [name for name, pattern in names.items() if re.search(pattern, text)]
+    if len(checks) < 2 or re.search(
+        r"\b(?:apps|programs|processes|hogging|using the most)\b", text
+    ):
+        checks = plan_status(text, cancelled)
+    checks = checks[:3]
     if not checks:
         return "Which should I check? I can read CPU, memory, storage or battery."
     replies = []

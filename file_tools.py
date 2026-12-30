@@ -213,6 +213,16 @@ def respond(text, history, cancelled=None, emit=None):
             "how big are they",
         ):
             return "Together they take up " + size(sum(f.size for f in prior.files)) + "."
+    if (
+        follow
+        and scope
+        and not order
+        and not re.fullmatch(
+            r"(?:what about |how about |just |only |now |in |do |check |and |what about in |now in |only in )+(?:my |the )?(?:downloads?|desktop|documents?|videos?|pictures?|music)(?: folder)?",
+            text,
+        )
+    ):
+        follow = False
     if not (follow and (order or scope)) and not (
         FIND.search(text)
         and re.search(r"\b(files?|downloads|pdfs?|images|videos|photos)\b", text)
@@ -223,6 +233,14 @@ def respond(text, history, cancelled=None, emit=None):
         r"\b(delete|remove|erase|open|execute|send|email|move|rename|copy|upload|install|download and)\b",
         text,
     ):
+        return None
+    if (
+        not order
+        and not follow
+        and re.search(r"(?:\bfor\b|\bnamed\b|\bcalled\b|\bmatching\b)", text)
+        and not re.search(r"\b(?:latest|newest|recent|largest|biggest|last)\b", text)
+    ):
+        # Named searches must not be mistaken for a request for recent files.
         return None
     if not order and not scope and not prior and "space" not in text:
         return None
