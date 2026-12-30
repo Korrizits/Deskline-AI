@@ -18,6 +18,7 @@ results = queue.Queue()
 timers = []
 pending = queue.SimpleQueue()
 trigger = Path('.local/ring')
+quiet = Path(__file__).resolve().parent / '.local' / 'quiet'
 
 
 def worker():
@@ -178,6 +179,11 @@ def run():
     while True:
         try:
             ready,_,_ = select.select([line.sock,media.sock],[],[],0.006 if line.active else 0.2)
+            if quiet.exists():
+                if line.cid:
+                    line.send(line.request('BYE' if line.active else 'CANCEL'))
+                media.stop()
+                return
             if line.sock in ready:
                 line.receive()
             if media.sock in ready:
@@ -187,9 +193,11 @@ def run():
             if line.active and time.monotonic()-media.last>90:
                 line.send(line.request('BYE'))
                 line.end()
-            if trigger.exists():
-                trigger.unlink()
-                schedule(0,'Hi, this is Deskline. How can I help?')
+            if trigger.exists() and not quiet.exists():
+                fresh = 0 <= time.time() - trigger.stat().st_mtime <= 10
+                trigger.unlink(missing_ok=True)
+                if fresh and not line.cid:
+                    schedule(0,'Hi, this is Deskline. How can I help?')
             dispatch(line)
         except Exception:
             traceback.print_exc()
@@ -197,6 +205,8 @@ def run():
 
 
 if __name__=='__main__':
+    if quiet.exists():
+        raise SystemExit('Quiet mode is enabled.')
     media = Media()
     line = Line(media.start,media.stop)
     run()

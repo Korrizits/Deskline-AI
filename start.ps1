@@ -1,5 +1,9 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+if (Test-Path -LiteralPath .local/quiet) {
+    Write-Host 'Deskline is in quiet mode. Use wake.cmd to enable calls.'
+    exit 0
+}
 $python = "$PSScriptRoot\.local\env\Scripts\python.exe"
 if (!(Test-Path $python)) { throw 'Run setup.ps1 first' }
 function Start-Component($Exe, $Arguments, $Log) {
