@@ -34,6 +34,9 @@ def render(text):
 
     session, vocab, styles = engine()
     phones = " ".join("".join(sentence) for sentence in speaker.phonemize(text))
+    phones = phones.replace("\u02b2", "").replace(
+        "l\u02c8i\u02d0\u0251\u02d0n", "l\u02c8i\u02d0\u02cc\u0251n"
+    )
     phones = phones.replace("t\u0283", "\u02a7").replace("d\u0292", "\u02a4")
     ids = [vocab[c] for c in phones if c in vocab]
     if not 0 < len(ids) < 510:
@@ -50,7 +53,13 @@ def render(text):
     if not len(samples):
         raise ValueError("No voice samples")
     pcm = audioop.ratecv(samples.tobytes(), 2, 1, 24000, 8000, None)[0]
-    return audioop.lin2ulaw(pcm, 2) + bytes([255]) * 400
+    # Kokoro can leave several hundred milliseconds of padding on both ends.
+    start, end = 0, len(pcm)
+    while start + 320 < end and audioop.rms(pcm[start : start + 320], 2) < 50:
+        start += 320
+    while end - 320 > start and audioop.rms(pcm[end - 320 : end], 2) < 50:
+        end -= 320
+    return audioop.lin2ulaw(pcm[max(0, start - 640) : end + 960], 2) + bytes([255]) * 400
 
 
 def chunks(text):

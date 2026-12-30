@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from reminders import Reminders
+from reminders import Reminders, Alarm
 
 NOTES = Path(".local/notes.txt")
 TASKS = Path(".local/tasks.json")
@@ -226,6 +226,9 @@ def act(text, schedule):
     task = tasks(text)
     if task is not None:
         return task
+    result = alarm(text, schedule)
+    if result is not None:
+        return result
     if isinstance(schedule, Reminders):
         managed = schedule.manage(text)
         if managed is not None:
@@ -288,6 +291,70 @@ def act(text, schedule):
         subprocess.Popen(["C:/Windows/" + APPS[launch[1]]])
         return "Opening " + launch[1]
     return reminder(text, schedule)
+
+
+def alarm(text, schedule):
+    match = re.fullmatch(
+        r"(?:set (?:me )?(?:an? |my )?alarm|alarm|wake me up|call me|remind me) (?:at |for |in )?(.+)",
+        text,
+    )
+    if not match:
+        return None
+    if text.startswith(("call me ", "remind me ")) and not re.match(
+        r"^(?:call|remind) me (?:at |tomorrow at )", text
+    ):
+        return None
+    value = match[1]
+    clock, _, label = value.partition(" to ")
+    suffix = " to " + label if label else ""
+    duration = re.fullmatch(r"(.+?) (seconds?|minutes?|hours?)(?: from now)?", clock)
+    if duration:
+        amount = number(duration[1])
+        delay = (amount or 0) * {"s": 1, "m": 60, "h": 3600}[duration[2][0]]
+        if not 1 <= delay <= 86400:
+            return "Use an alarm duration between one second and 24 hours."
+        schedule(delay, Alarm("Time to " + label + "." if label else "Your alarm is going off."))
+        return (
+            f"Alarm set for {clock} from now{suffix}."
+            if not clock.endswith("from now")
+            else f"Alarm set for {clock}{suffix}."
+        )
+    tomorrow = "tomorrow" in clock
+    today = "today" in clock
+    clock = re.sub(r"\b(?:tomorrow|today|at|for|o'clock)\b", "", clock).strip()
+    clock = re.sub(r"(?:in the )?morning\b", "am", clock)
+    clock = re.sub(r"(?:in the )?(?:afternoon|evening|tonight)\b", "pm", clock)
+    clock = re.sub(r"^(am|pm)\s+(.+)$", r"\2 \1", clock)
+    clock = clock.replace("noon", "12 pm").replace("midnight", "12 am")
+    clock = re.sub(r"(\d+):(\d+)", r"\1 \2", clock)
+    clock = re.sub(r"\s+", " ", clock.strip())
+    stamp = re.fullmatch(r"(.+?)\s*([ap])\s*m", clock)
+    if not stamp:
+        return "Please give the hour and A M or P M, like seven thirty A M."
+    parts = stamp[1].split()
+    if len(parts) == 1 and re.fullmatch(r"\d{3,4}", parts[0]):
+        parts = [parts[0][:-2], parts[0][-2:]]
+    hour = number(parts[0])
+    minute = number(" ".join(parts[1:]).removeprefix("oh ")) if len(parts) > 1 else 0
+    if not hour or hour > 12 or minute is None or not 0 <= minute < 60:
+        return "Please repeat the alarm time, including A M or P M."
+    now = local_now()
+    target = now.replace(
+        hour=hour % 12 + 12 * (stamp[2] == "p"), minute=minute, second=0, microsecond=0, fold=0
+    )
+    if tomorrow or (target <= now and not today):
+        target += datetime.timedelta(days=1)
+    if target <= now:
+        return "That time has passed today. Try tomorrow."
+    if datetime.datetime.fromtimestamp(target.timestamp(), now.tzinfo) != target:
+        return "That time is skipped by the daylight saving change. Please choose another."
+    when = f"{hour}:{minute:02d} {stamp[2].upper()}M"
+    schedule(
+        target.timestamp() - now.timestamp(),
+        Alarm(f"It's {when}. " + ("Time to " + label + "." if label else "This is your alarm.")),
+    )
+    day = "today" if target.date() == now.date() else "tomorrow"
+    return f"Alarm set for {day} at {when}{suffix}."
 
 
 def reminder(text, schedule):

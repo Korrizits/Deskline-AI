@@ -150,7 +150,7 @@ class Line:
                     self.end()
                     return
                 self.active = True
-                self.start(port, self.message)
+                self.start(port, self.message, callback=True)
             return
         if method == "ACK":
             return

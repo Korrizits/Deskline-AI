@@ -1,4 +1,5 @@
 import audioop
+import attention
 import diagnostics
 from file_tools import CallHistory
 from spoken import SpeechGate
@@ -50,10 +51,48 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
     if cancelled():
         return
     if audio:
-        text = voice.recognize(audio)
+        text = attention.deduplicate(voice.recognize(audio))
         print("Recognized", len(text.split()), "words")
         if cancelled():
             return
+        focus = getattr(history, "focus", None)
+        if focus:
+            accepted = focus.accept(text, audio)
+            if cancelled():
+                return
+            if not accepted:
+                # Resume already synthesized audio if the interruption was incidental.
+                results.put((epoch, focus.held, True))
+                focus.held = b""
+                return
+            focus.held = b""
+            focus.check_in = False
+            if focus.waiting is not None:
+                message = focus.waiting
+                focus.waiting = None
+                history.last_answer = message
+                history.callback = message
+                focus.check_in = True
+                deliver(message)
+                results.put((epoch, b"", True))
+                return
+            text = attention.NAME.sub("", text) or "hello"
+            control = focus.control(text)
+            if control is not None:
+                deliver(control)
+                results.put((epoch, b"", True))
+                return
+            focus.check_in = text not in (
+                "stop",
+                "stop talking",
+                "quiet",
+                "hold on",
+                "bye",
+                "goodbye",
+                "never mind",
+                "thanks",
+                "thank you",
+            )
         elapsed = time.monotonic() - started
         routes = ["unrecognized"]
         try:
@@ -63,6 +102,8 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
                 else "Could you repeat that?"
             )
         finally:
+            if focus and routes[-1] in ("stop", "filler"):
+                focus.check_in = False
             if log_questions:
                 try:
                     diagnostics.record(text, routes[-1], elapsed)
@@ -75,6 +116,13 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
 def worker():
     import voice
 
+    if __name__ == "__main__":
+        try:
+            attention.extractor()
+            for phrase in ("Hi, how can I help?", attention.GREETING, "Getting that."):
+                voice.speak(phrase)
+        except Exception:
+            print("Optional voice warmup skipped")
     print("Speech ready")
     while True:
         try:
@@ -92,6 +140,20 @@ def worker():
         except Exception:
             traceback.print_exc()
             results.put((job[0], voice.speak("Sorry, please try again."), True))
+
+
+def modulated(audio):
+    """Speech varies in level. Steady hiss can briefly trigger WebRTC VAD."""
+    levels = []
+    for start in range(0, len(audio) - 79, 80):
+        level = audioop.rms(audioop.ulaw2lin(audio[start : start + 80], 2), 2)
+        if level >= 145:
+            levels.append(level)
+    if len(levels) < 6:
+        return False
+    levels.sort()
+    edge = len(levels) // 10
+    return levels[-1 - edge] > 1.55 * levels[edge]
 
 
 class Media:
@@ -116,9 +178,13 @@ class Media:
         self.preroll = bytearray()
         self.silent = self.voiced = 0
         self.busy = False
+        self.end_requested = False
 
-    def start(self, port, message):
+    def start(self, port, message, callback=False):
         self.stop()
+        self.history.focus = attention.Attention(message if callback else None)
+        if callback:
+            message = attention.GREETING
         self.peer = (PHONE, port)
         self.seq, self.stamp, self.ssrc = (
             random.randrange(65536),
@@ -143,6 +209,20 @@ class Media:
         now = time.monotonic()
         if not self.peer or now < self.due:
             return
+        focus = getattr(self.history, "focus", None)
+        if focus:
+            if focus.waiting is not None and now >= focus.deadline:
+                self.end_requested = True
+                return
+            if self.busy or self.output or self.voiced:
+                focus.last_reply = None
+            elif focus.last_reply is None:
+                focus.last_reply = now
+            else:
+                prompt = focus.idle(now)
+                if prompt:
+                    self.busy = True
+                    jobs.put((self.epoch, prompt, None, self.history))
         header = struct.pack("!BBHII", 128, 0, self.seq, self.stamp, self.ssrc)
         # Hold the cursor briefly on likely speech. A click should not lose words.
         frame = b"\xff" * 160
@@ -204,12 +284,15 @@ class Media:
             del self.preroll[:-3200]
             self.recent.append(speech and volume > max(155, self.noise * 2.6))
             hits = sum(self.recent)
-            if hits >= 4 and self.recent[-1]:
+            likely = hits >= 4 and modulated(self.preroll[-1280:])
+            if likely and self.recent[-1]:
                 self.pause_until = time.monotonic() + 0.09
-            if hits < 9:
+            if hits < 9 or not likely:
                 return
             self.epoch += 1
             self.busy = False
+            if hasattr(self.history, "focus"):
+                self.history.focus.held = self.output
             self.output = b""
             self.pause_until = 0
             self.buffer = self.preroll.copy()
@@ -226,7 +309,7 @@ class Media:
             self.preroll.clear()
             self.recent.clear()
         self.buffer.extend(data)
-        if volume > max(145, self.noise * 2):
+        if speech and volume > max(145, self.noise * 2.4):
             self.voiced += len(data)
             self.silent = 0
         else:
@@ -234,7 +317,7 @@ class Media:
         if not self.voiced:
             self.buffer = self.buffer[-2400:]
         elif self.silent > 3520 or len(self.buffer) > 120000:
-            if self.voiced >= 720:
+            if self.voiced >= 720 and modulated(self.buffer):
                 self.busy = True
                 jobs.put((self.epoch, None, bytes(self.buffer), self.history))
             self.voiced = self.silent = 0
@@ -278,7 +361,7 @@ def run():
                 media.receive()
             media.tick()
             line.tick()
-            if line.active and time.monotonic() - media.last > 90:
+            if line.active and (media.end_requested or time.monotonic() - media.last > 90):
                 line.send(line.request("BYE"))
                 line.end()
             if trigger.exists() and not quiet.exists():

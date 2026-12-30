@@ -50,7 +50,8 @@ def record(text, route, elapsed):
     ):
         text = "[sensitive request]"
     elif re.search(
-        r"\b(?:note|notes|remember that|write down|task|tasks|remind me|call me|timer)\b", text
+        r"\b(?:note|notes|remember that|write down|task|tasks|remind me|call me|timer|alarm|wake me up)\b",
+        text,
     ):
         text = "[private task or reminder]"
     now = time.time()
