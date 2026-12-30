@@ -1,2 +1,90 @@
-# Poly-Phone-AI
-A project in setting up where a poly vvx 250 voip phone is setup as a virtual ai assitant that can call me and that i can call and requires just a laptop its connected to with ethernet to the phone
+﻿# Deskline-AI
+
+Turn a **Poly VVX 250** into a local voice assistant for Windows. Dial **101** to ask a question, open an app, or schedule a callback. The handset is extension **100**. No paid subscription, cloud AI account, or phone service is required.
+
+> **Prototype status** — A real VVX 250 has received its DHCP lease and fetched its configuration over HTTP. Audio tests have used synthetic speech only. Two-way voice and callbacks still need end-to-end testing on the handset.
+
+## Connect the phone
+
+```text
+Windows PC  ──  dedicated USB Ethernet adapter  ──  Ethernet cable  ──  VVX 250 LAN
+```
+
+1. Reserve a USB Ethernet adapter for the phone. Keep the PC on Wi-Fi for setup downloads.
+2. Connect the cable to the phone's **LAN** port. Leave the **PC** passthrough port empty.
+3. Power the phone with a compatible power supply or a PoE injector. A typical USB Ethernet adapter supplies data only.
+
+**Keep this link isolated.** Deskline runs a DHCP server. Never connect the phone adapter to a router, shared switch, or office network. Leave network bridging and Internet Connection Sharing off.
+
+## Set up Windows
+
+Open PowerShell as Administrator in the repository folder. Check which adapter is dedicated to the phone.
+
+```powershell
+Get-NetAdapter | Format-Table Name, InterfaceDescription, Status
+```
+
+The current [network script](network.ps1) expects an adapter named `Ethernet` with the description `Realtek USB FE Family Controller`. If yours differs, review the adapter selection in the script before proceeding. The adapter should start with IPv4 DHCP enabled and the subnet `192.168.247.0/24` must be unused.
+
+Run setup once from the repository folder.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+Setup needs internet access for dependencies and models. The network script assigns `192.168.247.1/24` to the dedicated adapter and adds Windows Firewall rules for the phone link.
+
+## Make the first call
+
+1. If Deskline is not already running, launch `.\start.cmd` from the repository folder. The Windows Startup shortcut launches it at sign-in.
+2. Restart the phone with Deskline running. It should receive `192.168.247.2` and load the **Deskline** line configuration.
+3. Pick up the handset, dial **101**, and wait for the greeting. Say **“What time is it?”** and pause.
+4. Hang up. To test the other direction, run `.\call.cmd` on the PC and answer the handset.
+
+Keep Windows awake and Deskline running for incoming calls and scheduled callbacks.
+
+| Try saying | Expected result |
+| --- | --- |
+| “What time is it?” | Reads the PC's local time |
+| “Open Calculator” or “Open Notepad” | Launches the app on the PC |
+| “Call me in ten seconds to check the oven” | Rings extension 100 and reads the reminder |
+| “Why is the sky blue?” | Generates a short spoken answer |
+
+Callbacks accept **one through twenty** seconds, minutes, or hours. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
+
+## How it works
+
+| Component | Role |
+| --- | --- |
+| [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
+| [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
+| [Voice processing](voice.py) | Vosk recognizes US English speech. Windows SAPI speaks the reply |
+| Local model | llama.cpp serves Qwen3 0.6B (Q8_0) on `127.0.0.1:8177` |
+| [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
+
+### Privacy and limits
+
+Speech recognition, text generation, and speech synthesis run on the PC. The phone link uses unencrypted HTTP, SIP, and RTP. Anyone with access to the handset can trigger the supported commands. Use one trusted phone on the dedicated cable and treat diagnostic output as private.
+
+Deskline only connects the handset and PC. It cannot call public numbers or emergency services. Use a separate phone for those calls.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Adapter shows `Disconnected` | Check phone power, the LAN port, and the cable. With a PoE injector, connect its powered output to the phone. |
+| Setup rejects the adapter or subnet | Inspect `Get-NetAdapter` and `Get-NetIPConfiguration`. Confirm the dedicated adapter and check for a VPN or network already using `192.168.247.0/24`. |
+| Phone has no address | Start Deskline before rebooting the phone. Check that the phone uses DHCP and that UDP 67 is available on the PC. |
+| Phone has an address but no Deskline line | Confirm the phone has `192.168.247.2`. Check for HTTP requests for the phone's configuration and `deskline.cfg` on TCP 8088. |
+| Dialing 101 fails or audio is silent | Check SIP registration on UDP 5060, RTP on UDP 18000, and support for PCMU. Keep the firewall enabled and inspect the **Deskline dedicated phone** rules. |
+| Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8177`. The time command bypasses the model. |
+
+### Restore the adapter
+
+Stop Deskline and disconnect the handset. In an elevated PowerShell window, run the following from the repository folder to remove Deskline's firewall rules and restore IPv4 DHCP on the dedicated adapter.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\network.ps1 -Undo
+```
+
+This only reverses network setup. To disable automatic launch, open `shell:startup` from **Win + R** and remove the Deskline shortcut.
