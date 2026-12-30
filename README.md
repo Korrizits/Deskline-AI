@@ -117,6 +117,16 @@ Tests run in memory with synthetic phone audio and simulated SIP sockets. They d
 
 A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`. The reply timer measures processing after speech detection. It excludes the pause that marks the end of your sentence. Logs stay in `.local` and can include network addresses and device identifiers.
 
+### Silent call test
+
+Run [check_loopback.py](check_loopback.py) from the repo folder with the installed Python environment. It works in quiet mode. Leave the handset alone.
+
+~~~powershell
+.\.local\env\Scripts\python.exe check_loopback.py
+~~~
+
+The diagnostic registers a simulated phone on Windows loopback, dials the assistant, sends a spoken ten-second reminder, hangs up and answers the callback. It verifies the received speech and packet sequence. Its process blocks non-loopback socket destinations and application launches. The line log refers to a simulated handset. No sound device is used. Allow about 20 seconds and keep loopback UDP ports 5060 and 18000 available.
+
 ## Troubleshooting
 
 | Symptom | What to check |
