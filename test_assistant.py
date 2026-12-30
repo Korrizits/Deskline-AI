@@ -51,6 +51,18 @@ class AssistantTests(unittest.TestCase):
             voice.answer("give me a call in five minutes", [], schedule)
             self.assertEqual(schedule.call_args.args[0], 300)
 
+    def test_phone_requests(self):
+        with patch("voice.generate") as chat, patch("actions.psutil.cpu_percent", return_value=19):
+            self.assertIn(
+                "19 percent", voice.answer("what is the cpu usage on my computer", [], Mock())
+            )
+            self.assertIn("gigabytes", voice.answer("how much ram is free", [], Mock()))
+            self.assertIn("welcome", voice.answer("okay thank you", [], Mock()))
+            self.assertIn("Fortnite", voice.answer("what is fort crepe", [], Mock()))
+            chat.assert_not_called()
+            voice.answer("fort night", [], Mock())
+            self.assertEqual(chat.call_args.args[2]["content"], "what is Fortnite")
+
     def test_long_request(self):
         with patch.object(
             voice, "settings", voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)

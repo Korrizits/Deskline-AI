@@ -87,6 +87,14 @@ def answer(text, history, schedule, emit=None, cancelled=None, route=None):
     text = re.sub(
         r"^(?:(?:hey deskline|hey desk line|okay deskline|um|uh|hey|okay|ok) )+", "", text
     )
+    if text in ("fort night", "fortnite", "fort knight"):
+        text = "what is Fortnite"
+    elif text.startswith(("what is ", "what's ", "tell me about ", "how do i play ")):
+        text = re.sub(r"\bfort (?:night|knight)\b", "Fortnite", text)
+    if text in ("what is fort crepe", "what's fort crepe"):
+        if route:
+            route("clarification")
+        return "Did you mean Fortnite, the game? Say Fortnite or repeat the name."
     if re.fullmatch(
         r"(?:what (?:can|could) you (?:actually |really )?do(?: for me| right now| on this computer)?|what are your (?:abilities|features|capabilities)|what kinds? of (?:things|tasks) can you do|how can you help me)",
         text,
@@ -113,6 +121,7 @@ def answer(text, history, schedule, emit=None, cancelled=None, route=None):
         sections.append(act("read my tasks", schedule))
         return " ".join(sections)
     if text in (
+        "what else",
         "what else can you do",
         "give me some examples",
         "what commands do you have",

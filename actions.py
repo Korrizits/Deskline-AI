@@ -2,6 +2,8 @@
 
 import ctypes
 import datetime
+import psutil
+from zoneinfo import ZoneInfo
 import operator
 import json
 from pathlib import Path
@@ -77,6 +79,13 @@ def compute(text):
             return "You cannot divide by zero."
 
 
+def local_now():
+    path = Path(".local/timezone.txt")
+    if path.exists():
+        return datetime.datetime.now(ZoneInfo(path.read_text("utf8").strip()))
+    return datetime.datetime.now().astimezone()
+
+
 def battery():
     status = (ctypes.c_ubyte * 12)()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(status) or status[2] > 100:
@@ -146,6 +155,28 @@ def act(text, schedule):
         "check my battery",
     ):
         return battery()
+    if text in ("thank you", "thanks", "thanks a lot", "thank you very much"):
+        return "You're welcome."
+    if text in ("computer time", "what time is it on my computer", "what time is it on my laptop"):
+        return datetime.datetime.now().strftime("The laptop clock says %#I:%M %p.")
+    if (
+        re.search(r"\b(cpu|c p u|processor|ram|memory)\b", text)
+        and re.search(
+            r"\b(usage|load|utilization|using|used|available|left|free|check|how much)\b", text
+        )
+        and not text.startswith(
+            ("add ", "remind ", "take ", "search ", "look up ", "call ", "write ")
+        )
+    ):
+        status = []
+        if re.search(r"\b(cpu|c p u|processor)\b", text):
+            status.append(f"CPU usage is {round(psutil.cpu_percent(interval=0.2))} percent.")
+        if re.search(r"\b(memory|ram)\b", text):
+            ram = psutil.virtual_memory()
+            status.append(
+                f"Memory is {round(ram.percent)} percent used, with {ram.available / 2**30:.1f} gigabytes available."
+            )
+        return " ".join(status)
     task = tasks(text)
     if task is not None:
         return task
@@ -169,7 +200,7 @@ def act(text, schedule):
     ):
         return "Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds."
     if text in ("help", "what can you do", "what can i say"):
-        return "I can answer questions, check weather or news, look things up, manage tasks and notes, open apps, and call you back with reminders."
+        return "Try asking for a briefing, CPU usage, a web search, or reminders by phone. Say what else for more."
     if text in (
         "what time is it",
         "tell me the time",
@@ -178,7 +209,7 @@ def act(text, schedule):
         "what is the time",
         "what time is it right now",
     ):
-        return datetime.datetime.now().strftime("It's %#I:%M %p.")
+        return local_now().strftime("It's %#I:%M %p.")
     if text in (
         "what's the date",
         "what is the date",
@@ -187,7 +218,7 @@ def act(text, schedule):
         "what's today's date",
         "date",
     ):
-        return datetime.date.today().strftime("Today is %A, %B %#d, %Y.")
+        return local_now().strftime("Today is %A, %B %#d, %Y.")
     if "battery" in text and re.search(
         r"\b(level|left|much|percentage|status|percent|remaining)\b", text
     ):
