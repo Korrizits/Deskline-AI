@@ -38,7 +38,9 @@ def save(rows):
 def record(text, route, elapsed):
     if not ENABLE.is_file():
         return
-    if route == "terminal":
+    if route == "files":
+        text = "[local file request]"
+    elif route == "terminal":
         text = "[terminal request]"
     elif re.search(
         r"\b(?:password|pin|passcode|secret|credit card|social security|access code|api key)\b",

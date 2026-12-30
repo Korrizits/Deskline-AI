@@ -33,7 +33,9 @@ def complete(system, prompt, structured=False, cancelled=None):
         max_tokens=240,
         stream=True,
     )
-    if structured:
+    if isinstance(structured, dict):
+        payload["response_format"] = {"type": "json_object", "schema": structured}
+    elif structured:
         payload["response_format"] = {
             "type": "json_object",
             "schema": {

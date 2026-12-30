@@ -1,5 +1,7 @@
 import audioop
 import diagnostics
+from file_tools import CallHistory
+from spoken import SpeechGate
 import webrtcvad
 from collections import deque
 from reminders import Reminders
@@ -25,6 +27,7 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
     """Synthesize a turn incrementally. Only its original call may consume the audio."""
     started = time.monotonic()
     first_chunk = True
+    playback = SpeechGate()
 
     def cancelled():
         return epoch != media.epoch
@@ -33,6 +36,7 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
         nonlocal first_chunk
         if cancelled():
             raise InterruptedError
+        text = playback.filter(text)
         if not text:
             return
         for data in voice.speech_chunks(text):
@@ -102,7 +106,7 @@ class Media:
         self.peer = None
         self.output = b""
         self.buffer = bytearray()
-        self.history = []
+        self.history = CallHistory()
         self.vad = webrtcvad.Vad(2)
         self.recent = deque(maxlen=10)
         self.preroll = bytearray()

@@ -198,7 +198,9 @@ def act(text, schedule):
         return battery()
     if text in ("thank you", "thanks", "thanks a lot", "thank you very much"):
         return "You're welcome."
-    if text in ("computer time", "what time is it on my computer", "what time is it on my laptop"):
+    if text == "computer time" or re.fullmatch(
+        r"what time is it on (?:the|my|this) (?:computer|laptop|pc)", text
+    ):
         return datetime.datetime.now().strftime("The laptop clock says %#I:%M %p.")
     if (
         re.search(r"\b(cpu|c p u|processor|ram|memory)\b", text)

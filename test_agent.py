@@ -13,9 +13,9 @@ class AgentTests(unittest.TestCase):
     def test_voice_shell_selection(self):
         with patch("agent.terminal", return_value="ok") as task:
             for prompt, shell in [
-                ("power shell list downloads", "PowerShell"),
+                ("power shell check my environment", "PowerShell"),
                 ("can you use command prompt list files", "CMD"),
-                ("agent list files", "PowerShell"),
+                ("agent check my environment", "PowerShell"),
             ]:
                 voice.answer(prompt, [], Mock())
                 self.assertEqual(task.call_args.args[1], shell)
