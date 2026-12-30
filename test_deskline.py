@@ -65,6 +65,8 @@ class VoiceTests(unittest.TestCase):
         voice.answer('call me in 25 hours',[],schedule)
         self.assertEqual(schedule.call_count,3)
 
+    @patch('deskline.quiet', Mock(exists=lambda:False))
+    @patch('deskline.schedule', deskline.Reminders())
     def test_handset_callback_pipeline(self):
         with patch('deskline.socket.socket'):
             media = deskline.Media()

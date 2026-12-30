@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from reminders import Reminders
 
 NOTES = Path('.local/notes.txt')
 APPS = {'calculator':'System32/calc.exe', 'notepad':'System32/notepad.exe',
@@ -15,6 +16,13 @@ NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve t
 
 
 def number(word):
+    tens = {'twenty':20,'thirty':30,'forty':40,'fifty':50,'sixty':60,'seventy':70,'eighty':80,'ninety':90}
+    parts = word.replace('-',' ').split()
+    if parts and parts[0] in tens:
+        if len(parts)==1:
+            return tens[parts[0]]
+        if len(parts)==2 and parts[1] in NUMBERS[1:10]:
+            return tens[parts[0]]+NUMBERS.index(parts[1])
     if word in ('a','an'):
         return 1
     if word in NUMBERS:
@@ -54,6 +62,10 @@ def act(text, schedule):
     if text in ('can you call me','can you call me back','can you make calls'):
         return 'Yes, I can ring this desk phone. Say call me in ten seconds, then hang up.'
     text = re.sub(r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", '', text)
+    if isinstance(schedule, Reminders):
+        managed = schedule.manage(text)
+        if managed is not None:
+            return managed
     if text in ('stop','stop talking','quiet','never mind','nevermind','cancel that'):
         return ''
     if text in ('who are you','what are you',"what's your name",'what is your name'):
@@ -85,12 +97,21 @@ def act(text, schedule):
     if launch and launch[1] in APPS:
         subprocess.Popen(['C:/Windows/'+APPS[launch[1]]])
         return 'Opening '+launch[1]
-    match = re.fullmatch(r'(?:call me (?:back )?(?:in|and)|remind me in|set (?:a )?timer for) (\w+) (seconds?|minutes?|hours?)(?: (?:to|about|for) (.+))?',text)
+    return reminder(text,schedule)
+
+
+def reminder(text,schedule):
+    text = re.sub(r'\b(\d+|a|an|one|two|five|ten)[- ](second|minute|hour) timer\b',r'timer for \1 \2',text)
+    text = re.sub(r'^(?:call me (?:back )?(?:and |or )?remind me|set a reminder)', 'remind me',text)
+    text = re.sub(r'^remind me (?:in|for) ', 'remind me in ',text)
+    duration = r'([\w-]+(?: \w+)?) (seconds?|minutes?|hours?)'
+    prefix = r'(?:call me (?:back )?(?:in|and)|ring me (?:back )?in|remind me in|(?:set |start )?(?:a )?timer for) '
+    match = re.fullmatch(prefix+duration+r'(?: (?:to |about |for )?(.+))?',text)
     if not match:
-        reverse = re.fullmatch(r'remind me to (.+) in (\w+) (seconds?|minutes?|hours?)',text)
+        reverse = re.fullmatch(r'(?:remind me|call me(?: back)?) (?:to|about) (.+) in '+duration,text)
         if reverse:
-            return act(f'remind me in {reverse[2]} {reverse[3]} to {reverse[1]}',schedule)
-        if text.startswith(('remind me','set a timer','call me in','call me back in')):
+            return reminder(f'remind me in {reverse[2]} {reverse[3]} to {reverse[1]}',schedule)
+        if text.startswith(('remind me','set a timer','call me in','call me back in','ring me in')):
             return 'Try saying, remind me in five minutes to check the oven.'
         return compute(text)
     amount,unit,message = match.groups()
@@ -98,5 +119,8 @@ def act(text, schedule):
     delay = (count or 0)*{'s':1,'m':60,'h':3600}[unit[0]]
     if not 1 <= delay <= 86400:
         return 'Use a duration between one second and 24 hours.'
+    if message and re.match(r'^(?:and )?\d+ (?:hour|minute|second)',message):
+        return 'Please give the duration in one unit, like ninety minutes.'
     schedule(delay,message or 'Your timer is up.')
-    return f'I will call you in {amount} {unit}.'
+    purpose = ' to '+message if message else ''
+    return f'I will call you in {amount} {unit}{purpose}.'

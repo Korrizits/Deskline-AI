@@ -1,7 +1,7 @@
 import audioop
 import webrtcvad
 from collections import deque
-import heapq
+from reminders import Reminders
 import queue
 import random
 import select
@@ -15,8 +15,7 @@ from sip import Line, HOST, PHONE
 
 jobs = queue.Queue()
 results = queue.Queue()
-timers = []
-pending = queue.SimpleQueue()
+schedule = Reminders()
 trigger = Path('.local/ring')
 quiet = Path(__file__).resolve().parent / '.local' / 'quiet'
 
@@ -60,11 +59,6 @@ def worker():
         except Exception:
             traceback.print_exc()
             results.put((epoch,voice.speak('Sorry, please try again.'),True))
-
-
-def schedule(delay,message):
-    pending.put((time.monotonic()+delay,message))
-    print('Callback scheduled in',delay,'seconds')
 
 
 class Media:
@@ -165,10 +159,10 @@ class Media:
 
 
 def dispatch(line):
-    while not pending.empty():
-        heapq.heappush(timers,pending.get())
-    if not line.cid and timers and timers[0][0]<=time.monotonic():
-        line.ring(heapq.heappop(timers)[1])
+    if not line.cid and not quiet.exists():
+        message = schedule.due()
+        if message:
+            line.ring(message)
 
 
 def run():
