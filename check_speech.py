@@ -160,7 +160,7 @@ def run(seconds):
                     flush=True,
                 )
     print("Summary", dict(counts), "elapsed", round(time.monotonic() - start, 1), flush=True)
-    return int(bool(counts["command leak"]))
+    return int(any(count for label, count in counts.items() if label != "pass"))
 
 
 def record_speech(output, fn):

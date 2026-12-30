@@ -89,8 +89,8 @@ Simple tasks use [built-in commands](actions.py). The [local agent](agent.py) ha
 
 | Say this on 101 | What happens |
 | --- | --- |
-| PowerShell, show the largest files in my Downloads folder | Qwen drafts a PowerShell command for desktop review |
-| Command prompt, show my Windows version | Uses CMD for this task |
+| PowerShell, list installed apps | Qwen drafts a PowerShell command for desktop review |
+| Command prompt, list installed apps | Drafts a CMD task for review |
 | Agent, check how much space my project uses | Reviews up to three steps together and stops on the first error |
 | Search the web for how solar panels work | Summarizes snippets from up to three different sites and names the sources |
 
@@ -104,7 +104,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 ps "Get-Proce
 powershell -NoProfile -ExecutionPolicy Bypass -File .\deskline.ps1 cmd "ver"
 ~~~
 
-Deskline says ?Getting that? and speaks a short result. Common status checks such as CPU usage, memory users, battery and Windows version use built-in functions without a popup.
+Deskline says "Getting that" while it works and speaks a short result. Both streamed replies and handset playback check for command syntax.
+
+**Try a conversation on 101.** These checks run locally without a desktop prompt.
+
+| Ask | Follow up on the same call |
+| --- | --- |
+| Show me the five largest files | Where is the second one? |
+| How much space do they take up? | What about Downloads? |
+| Check my CPU and RAM | What's using my memory? |
+| How fast is my laptop? | Say that again |
+
+File searches read names, sizes and modification times in Downloads, Documents, Desktop, Videos, Pictures and Music under your user folder. They skip hidden items, system files and links. Searches return up to ten results and stop after 40,000 entries or about four seconds. Deskline flags incomplete results. Anyone using the handset can hear file names. The selection expires when the call ends.
+
+For questions like "Why is my laptop slow?" the local model can select up to three read-only checks from a fixed list. Deskline reads the measurements from Windows. For other computer tasks, it can draft a shell plan.
 
 **Review a shell task once.** The desktop window shows the entire plan before anything runs. Run task authorizes only the displayed steps, in order. Closing, rejecting or ignoring the window for 60 seconds skips the whole task. A spoken yes cannot approve execution. The ps and cmd modes submit one typed command for review. Agent mode plans up to three commands and never adds new ones after approval.
 
@@ -120,7 +133,7 @@ Commands run with the privileges of the account running Deskline. Start it as a 
 
 ### Online tools and privacy
 
-[Online tools](online.py) use free endpoints and require no API keys. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline summarizes results locally. Search results cannot directly trigger shell commands.
+[Online tools](online.py) use free endpoints and require no API keys. Asking whether the laptop is online contacts Microsoft's connectivity test. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline summarizes results locally. Search results cannot directly trigger shell commands.
 
 For offline use after installation, create an empty `.local/offline` file. Remove that file to re-enable network lookups. Core voice commands and local conversation work without internet. Notes, task lists and the weather city are plain text in the ignored `.local` directory.
 
@@ -156,6 +169,15 @@ Run [check_loopback.py](check_loopback.py) from the repo folder with the install
 ~~~
 
 The diagnostic registers a simulated phone on Windows loopback, dials the assistant, sends a spoken ten-second reminder, hangs up and answers the callback. It verifies the received speech and packet sequence. Its process blocks non-loopback socket destinations and application launches. The line log refers to a simulated handset. No sound device is used. Allow about 20 seconds and keep loopback UDP ports 5060 and 18000 available.
+
+For a longer silent test, use these commands separately.
+
+~~~powershell
+.\.local\env\Scripts\python.exe check_loopback.py --files
+.\.local\env\Scripts\python.exe check_speech.py --seconds 120
+~~~
+
+The first test adds temporary files and spoken follow-ups to the simulated call. The second varies noise and volume on synthetic phone audio, checks which tool handled each request and tests the speech sent for synthesis. It exits with an error on a missed turn, wrong tool, unexpected result or detected command.
 
 ## Troubleshooting
 

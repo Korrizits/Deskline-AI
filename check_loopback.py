@@ -148,7 +148,8 @@ def exercise(folder, files=False):
             ):
                 talk(question)
                 reply, _ = listen()
-                heard = voice.recognize(reply)
+                # The caller vocabulary hint biases transcription of long lists.
+                heard = voice.recognize(reply, caller=False)
                 print("Spoken file answer:", heard)
                 check(expected in heard and not is_code(heard), "Incorrect spoken file lookup")
         start = talk(command)
