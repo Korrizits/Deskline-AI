@@ -2,15 +2,23 @@
 
 Turn a **Poly VVX 250** into a local voice assistant for Windows. Dial **101** to ask a question, open an app, or schedule a callback. The handset is extension **100**. No paid subscription, cloud AI account, or phone service is required.
 
-> **Hardware tested** — The handset acquired a lease, fetched its settings, registered, and exchanged audio on calls in both directions. Recognition varies with background noise. Wait for the greeting to finish and speak one request at a time.
+> **Hardware tested** — The handset acquired a lease, fetched its settings, registered, and exchanged audio on calls in both directions. Recognition varies with background noise. Speak naturally and pause at the end of a request. To interrupt a reply, start talking or say **stop**. Neural speech and interruption have been tested with simulated phone audio.
 
 ## What a call sounds like
 
-> **You** ? Why is the sky blue?
-> **Deskline** ? Air molecules scatter blue light more strongly than red light, so blue reaches you from all over the sky.
-> **You** ? Then why do sunsets look red?
+> **You** — Why is the sky blue?
+>
+> **Deskline** — Air molecules scatter blue light more strongly than red light, so blue reaches you from all over the sky.
+>
+> **You** — Then why do sunsets look red?
 
 This example illustrates a follow-up. Deskline keeps the last six question-and-answer pairs in memory for the current call. It starts speaking as the model generates its answer. Time, notes, and other built-in tools skip the language model.
+
+## Quiet mode
+
+Run [quiet.cmd](quiet.cmd) to stop the calling service and discard pending callbacks. Quiet mode survives sign-in, reboots, and normal startup. No new Deskline calls can ring the handset while it is active. The network and local model can remain available.
+
+Run [wake.cmd](wake.cmd) when you want to use the phone again. It restores calling without placing a test call, replaying old reminders, or changing the Windows speaker volume. The handset may take a moment to register.
 
 ## Connect the phone
 
@@ -56,13 +64,23 @@ Keep Windows awake and Deskline running for incoming calls and scheduled callbac
 | “What time is it?” | Reads the PC's local time |
 | “Open Calculator” or “Open Notepad” | Launches the app on the PC |
 | “Call me in ten seconds to check the oven” | Rings extension 100 and reads the reminder |
+| What is the weather? / How about tomorrow? | Gives a forecast for the saved city |
+| Set my weather city to Seattle Washington | Saves a default location on this PC |
+| Look up how solar panels work | Reads a search snippet and identifies its source |
+| Latest news about space | Reads up to three recent headlines |
+| Check my timer / Cancel the next reminder | Checks remaining time or removes one callback |
+| Add water plants to my task list | Saves a task across calls and restarts |
+| Read my tasks / Mark task one as done | Lists the first five tasks or completes one |
+| Take a note buy milk / Read my notes | Saves a note or reads the last three |
+| How much battery is left? | Reads battery level and power status |
+| What is twelve times seven? | Computes a two-number expression locally |
 | “Why is the sky blue?” | Generates a short spoken answer |
 
-Use seconds, minutes, or hours up to **24 hours**. Numbers above twenty must transcribe as digits. After you hear the confirmation, hang up. If a call is still active when a reminder comes due, Deskline waits until the line is free. Pending reminders live in memory and expire when Deskline exits. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
+Use seconds, minutes, or hours up to **24 hours**. Use a single unit, such as ninety minutes. Say **cancel all reminders** to clear the queue. After you hear the confirmation, hang up. If a call is still active when a reminder comes due, Deskline waits until the line is free. Pending reminders live in memory and expire when Deskline exits. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
 
 ## How it works
 
-The Windows build uses Python 3.11, a CPU-only model server, and Windows speech synthesis. The model and recognition weights total about 2.65 GB. Allow several additional gigabytes for the runtime and installer. The model has no live web access. It can explain topics and help draft plans, but it can make factual errors.
+The Windows build uses Python 3.11, a CPU-only model server, and Piper neural speech. The three models total about 2.7 GB. Allow several additional gigabytes for the runtime and installer. The local model answers general questions. Separate tools fetch current information when requested.
 
 Voice commands are matched against [a fixed set of actions](actions.py). The model cannot run a shell, delete files, or grant itself administrator privileges. Anyone who can use the handset can hear saved notes. Notes stay on disk until you remove them.
 
@@ -70,11 +88,17 @@ Voice commands are matched against [a fixed set of actions](actions.py). The mod
 | --- | --- |
 | [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
 | [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
-| [Voice processing](voice.py) | Whisper base.en recognizes English speech locally. Windows SAPI speaks the reply |
+| [Voice processing](voice.py) | Whisper base.en recognizes English speech locally. [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) synthesizes speech in memory |
 | Local model | llama.cpp serves [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) (Q4_K_M) on `127.0.0.1:8178` |
 | [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
 
-### Privacy and limits
+### Online tools and privacy
+
+[Online tools](online.py) use free endpoints and require no API keys. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline reads search excerpts and headlines without executing them.
+
+For offline use after installation, create an empty `.local/offline` file. Remove that file to re-enable network lookups. Core voice commands and local conversation work without internet. Notes, task lists and the weather city are plain text in the ignored `.local` directory.
+
+### Phone access
 
 Speech recognition, text generation, and speech synthesis run on the PC. The phone link uses unencrypted HTTP, SIP, and RTP. Anyone with access to the handset can trigger the supported commands. Use one trusted phone on the dedicated cable and treat diagnostic output as private.
 
@@ -85,11 +109,11 @@ Deskline only connects the handset and PC. It cannot call public numbers or emer
 With Deskline running, use these PowerShell commands from the project folder.
 
 ```powershell
-.\.local\env\Scripts\python.exe test_deskline.py
+.\.local\env\Scripts\python.exe -m unittest discover
 Get-Content .\.local\calls.log -Tail 20 -Wait
 ```
 
-The tests use synthetic speech encoded like a phone call. They check callbacks, application selection, and parts of SIP and DHCP. For two extra conversation tests, set `$env:DESKLINE_MODEL_TESTS = '1'` before running the suite while the phone is idle. The model handles one request at a time. App launches are mocked. The second command follows live call events. Press Ctrl+C to stop watching.
+Tests run in memory with synthetic phone audio and simulated SIP sockets. They do not call your handset or play anything on the PC. They check callbacks, application selection, and parts of SIP and DHCP. For two extra conversation tests, set `$env:DESKLINE_MODEL_TESTS = '1'` before running the suite while the phone is idle. The model handles one request at a time. App launches are mocked. The second command follows live call events. Press Ctrl+C to stop watching.
 
 A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`. The reply timer measures processing after speech detection. It excludes the pause that marks the end of your sentence. Logs stay in `.local` and can include network addresses and device identifiers.
 
@@ -101,6 +125,7 @@ A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`
 | Setup rejects the adapter or subnet | Inspect `Get-NetAdapter` and `Get-NetIPConfiguration`. Confirm the dedicated adapter and check for a VPN or network already using `192.168.247.0/24`. |
 | Phone has no address | Start Deskline before rebooting the phone. Check that the phone uses DHCP and that UDP 67 is available on the PC. |
 | Phone has an address but no Deskline line | Confirm the phone has `192.168.247.2`. Check for HTTP requests for the phone's configuration and `deskline.cfg` on TCP 8088. |
+| Quiet mode appears at startup | Use [wake.cmd](wake.cmd) only when you want calls enabled again. |
 | Handset never rings | Check that Do Not Disturb is off and the handset is on the cradle. SIP response 486 means the phone reported busy. |
 | Dialing 101 fails or audio is silent | Check SIP registration on UDP 5060, RTP on UDP 18000, and support for PCMU. Keep the firewall enabled and inspect the **Deskline dedicated phone** rules. |
 | Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8178`. The time command bypasses the model. |
