@@ -27,7 +27,7 @@ class PhoneTests(unittest.TestCase):
         self.assertIsNone(sip.audio_port('m=audio 2222 RTP/AVP 8\r\n'))
 
     def test_outgoing_dialog(self):
-        with patch('sip.socket.socket') as sock:
+        with patch('sip.socket.socket') as sock, patch('builtins.print'):
             start,stop = Mock(),Mock()
             line = sip.Line(start,stop)
             line.ring('Reminder')
@@ -42,6 +42,11 @@ class PhoneTests(unittest.TestCase):
 
 
 class VoiceTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the test utterance identical across runs. Production keeps voice variation.
+        settings = voice.SynthesisConfig(length_scale=1,noise_scale=0,noise_w_scale=0)
+        self.enterContext(patch.object(voice,'settings',settings))
+
     def test_commands(self):
         with patch('actions.subprocess.Popen') as launch:
             for app in ('calculator','notepad'):
@@ -58,7 +63,8 @@ class VoiceTests(unittest.TestCase):
         for phrase in ('call me in ten seconds','call me back in ten seconds',
                        'call me in ten seconds to check the oven'):
             text = voice.recognize(voice.speak(phrase))
-            result = voice.answer(text,[],schedule)
+            with patch('voice.generate',side_effect=AssertionError('Unexpected model fallback: '+text)):
+                result = voice.answer(text,[],schedule)
             self.assertIn('I will call you',result)
             self.assertEqual(schedule.call_args.args[0],10)
         self.assertEqual(schedule.call_args.args[1],'check the oven')

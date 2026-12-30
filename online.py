@@ -49,7 +49,7 @@ def weather(text):
                   '',match[1] if match else '').strip()
     if city in ('','here','my area','my location','me','the day'):
         if not HOME.exists():
-            return 'Which city? Try saying weather in Seattle, or set my weather city to Seattle.'
+            return 'Tell me a city. Try saying weather in Seattle, or set my weather city to Seattle.'
         city = HOME.read_text('utf8').strip()
     if len(city.split())>7:
         return 'Please say just the city and state.'
@@ -111,7 +111,7 @@ def lookup(text, history=()):
             prior = re.sub(r'\b(today|tomorrow)\b','',history[-2]['content'])
             text = prior.strip()+(' today' if 'today' in text else ' tomorrow')
     if Path('.local/offline').exists():
-        if re.search(r'\b(weather|forecast|news|headlines|look up|search online)\b',text):
+        if re.search(r'\b(weather|forecast|news|headlines|look up|search|google|online|will it rain)\b',text):
             return 'Online tools are disabled on this laptop.'
         return
     try:

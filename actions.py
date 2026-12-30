@@ -2,6 +2,7 @@
 import ctypes
 import datetime
 import operator
+import json
 from pathlib import Path
 import re
 import shutil
@@ -9,6 +10,7 @@ import subprocess
 from reminders import Reminders
 
 NOTES = Path('.local/notes.txt')
+TASKS = Path('.local/tasks.json')
 APPS = {'calculator':'System32/calc.exe', 'notepad':'System32/notepad.exe',
         'note pad':'System32/notepad.exe', 'paint':'System32/mspaint.exe',
         'file explorer':'explorer.exe', 'task manager':'System32/Taskmgr.exe'}
@@ -58,10 +60,41 @@ def battery():
     return f'Battery is at {status[2]} percent, {power}.'
 
 
+def tasks(text):
+    text = text.replace('to-do list','task list').replace('to do list','task list')
+    add = re.fullmatch(r'add (.+) to (?:my |the )?task list',text)
+    add = add or re.fullmatch(r'(?:add a task|create a task|new task)(?: to)? (.+)',text)
+    read = text in ('what are my tasks','list my tasks','read my tasks','read my task list',
+                    "what's on my task list",'what is on my task list','show my tasks')
+    done = re.fullmatch(r'(?:mark|complete|finish) task (?:number )?(\w+)(?: as)?(?: done| complete| completed)?',text)
+    if not (add or read or done):
+        return None
+    entries = json.loads(TASKS.read_text('utf8')) if TASKS.exists() else []
+    if read:
+        if not entries:
+            return 'Your task list is empty.'
+        return ' '.join(f'Task {i}. {item}.' for i,item in enumerate(entries[:5],1))
+    if add:
+        entries.append(add[1])
+        response = f'Added task {len(entries)}. {add[1]}.'
+    else:
+        index = number(done[1])
+        if not index or index>len(entries):
+            return 'I could not find that task number.'
+        response = 'Completed. '+entries.pop(index-1)
+    tmp = TASKS.with_suffix('.tmp')
+    tmp.write_text(json.dumps(entries),encoding='utf8')
+    tmp.replace(TASKS)
+    return response
+
+
 def act(text, schedule):
     if text in ('can you call me','can you call me back','can you make calls'):
         return 'Yes, I can ring this desk phone. Say call me in ten seconds, then hang up.'
     text = re.sub(r"^(?:(?:please|can you|could you|would you|hey deskline|deskline) )+| please$", '', text)
+    task = tasks(text)
+    if task is not None:
+        return task
     if isinstance(schedule, Reminders):
         managed = schedule.manage(text)
         if managed is not None:
@@ -76,7 +109,7 @@ def act(text, schedule):
     if text in ('can you call me','can you call me back','can you make calls','how do i call you','how can i call you'):
         return 'Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds.'
     if text in ('help','what can you do','what can i say'):
-        return 'I can answer questions, check weather or news, look things up, save notes, open apps, and call you back with reminders.'
+        return 'I can answer questions, check weather or news, look things up, manage tasks and notes, open apps, and call you back with reminders.'
     if text in ('what time is it','tell me the time','time',"what's the time",'what is the time','what time is it right now'):
         return datetime.datetime.now().strftime("It's %#I:%M %p.")
     if text in ("what's the date",'what is the date','what day is it','what day is it today',"what's today's date",'date'):
@@ -101,6 +134,8 @@ def act(text, schedule):
 
 
 def reminder(text,schedule):
+    if re.match(r'^(?:call|called|remind) (?:the|me|my|a) (?:back )?(?:in|and) ',text) and not text.startswith(('call me ','remind me ')):
+        return 'Did you want a callback? Please say, call me back in ten seconds.'
     text = re.sub(r'\b(\d+|a|an|one|two|five|ten)[- ](second|minute|hour) timer\b',r'timer for \1 \2',text)
     text = re.sub(r'^(?:call me (?:back )?(?:and |or )?remind me|set a reminder)', 'remind me',text)
     text = re.sub(r'^remind me (?:in|for) ', 'remind me in ',text)
