@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 import re
+import time
 from xml.etree import ElementTree
 from urllib.parse import urlsplit
 
@@ -21,7 +22,7 @@ def fetch(url, **params):
 @lru_cache(maxsize=32)
 def locate(city):
     words = city.replace(',',' ').lower().split()
-    for n in range(len(words),max(0,len(words)-3),-1):
+    for n in range(max(1,len(words)-2),len(words)+1):
         data = fetch('https://geocoding-api.open-meteo.com/v1/search',
                      name=' '.join(words[:n]),count=30,language='en').json()
         region = ' '.join(words[n:])
@@ -50,18 +51,25 @@ def weather(text):
         if not HOME.exists():
             return 'Which city? Try saying weather in Seattle, or set my weather city to Seattle.'
         city = HOME.read_text('utf8').strip()
+    if len(city.split())>7:
+        return 'Please say just the city and state.'
     place = locate(city)
     if not place:
         return 'I could not find that place. Try the city and state.'
+    return report(place['name'],place['latitude'],place['longitude'],tomorrow,int(time.monotonic()//300))
+
+
+@lru_cache(maxsize=32)
+def report(name, latitude, longitude, tomorrow, bucket):
     data = fetch('https://api.open-meteo.com/v1/forecast',
-                 latitude=place['latitude'],longitude=place['longitude'],timezone='auto',
+                 latitude=latitude,longitude=longitude,timezone='auto',
                  current='temperature_2m,weather_code',temperature_unit='fahrenheit',
                  daily='weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
                  forecast_days=2).json()
     day,now = data['daily'],data['current']
     i = int(tomorrow)
-    intro = (f"Tomorrow in {place['name']}, expect {conditions(day['weather_code'][i])} skies."
-             if tomorrow else f"In {place['name']}, it's {round(now['temperature_2m'])} degrees and {conditions(now['weather_code'])}.")
+    intro = (f"Tomorrow in {name}, expect {conditions(day['weather_code'][i])} skies."
+             if tomorrow else f"In {name}, it's {round(now['temperature_2m'])} degrees and {conditions(now['weather_code'])}.")
     high,low,chance = (day[key][i] for key in ('temperature_2m_max','temperature_2m_min','precipitation_probability_max'))
     return f'{intro} High of {round(high)}, low of {round(low)}.' + (
         f' The chance of precipitation is {chance} percent.' if chance is not None else '')
@@ -96,10 +104,19 @@ def search(query):
     return 'I did not find a clear result. Try a different search.'
 
 
-def lookup(text):
+def lookup(text, history=()):
+    text = re.sub(r"^(?:(?:please|can you|could you|hey deskline|deskline) )+",'',text)
+    if text in ('tomorrow','and tomorrow','what about tomorrow','how about tomorrow','what about today'):
+        if len(history)>=2 and history[-1]['content'].startswith(('In ','Tomorrow in ')) and 'High of' in history[-1]['content']:
+            prior = re.sub(r'\b(today|tomorrow)\b','',history[-2]['content'])
+            text = prior.strip()+(' today' if 'today' in text else ' tomorrow')
+    if Path('.local/offline').exists():
+        if re.search(r'\b(weather|forecast|news|headlines|look up|search online)\b',text):
+            return 'Online tools are disabled on this laptop.'
+        return
     try:
         if text.startswith('set my weather city to '):
-            place = locate(text[23:])
+            place = locate(text.removeprefix('set my weather city to '))
             if not place:
                 return 'I could not find that city.'
             city = place['name']+', '+place.get('admin1',place.get('country',''))
@@ -108,10 +125,10 @@ def lookup(text):
         query = re.fullmatch(r'(?:search (?:the web |online |the internet )?(?:for )?|look up |google |check online for )(.+)',text)
         if query:
             return search(query[1])
-        if re.search(r'\b(weather|forecast|temperature outside|going to rain|going to snow|will it rain|will it snow|how cold is it|how hot is it)\b',text):
+        if re.match(r"^(?:(?:what's|what is|whats|tell me|give me|check|how is|how's|show me) )?(?:the )?(?:local |current |today's |tomorrow's )?(?:weather|forecast|temperature outside|is it going to rain|is it going to snow|will it rain|will it snow|how cold is it|how hot is it|do i need an umbrella)\b",text):
             return weather(text)
         news = re.fullmatch(r"(?:(?:what's|what is|tell me|give me|read me|read) )?(?:the )?(?:latest |today's |top )?(?:news|headlines)(?: (?:about|on|in|for) (.+))?",text)
         if news:
             return headlines(news[1])
-    except (requests.RequestException,ValueError,KeyError,TypeError,ElementTree.ParseError):
+    except (requests.RequestException,ValueError,KeyError,TypeError,IndexError,ElementTree.ParseError):
         return 'I could not reach that online service. Please try again later.'

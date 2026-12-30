@@ -64,7 +64,7 @@ def act(text, schedule):
     if text in ('can you call me','can you call me back','can you make calls','how do i call you','how can i call you'):
         return 'Dial one oh one to reach me. I can ring this phone back. Try saying, call me in ten seconds.'
     if text in ('help','what can you do','what can i say'):
-        return 'Ask me anything, set a timer, take a note, check battery, or open an app.'
+        return 'I can answer questions, check weather or news, look things up, save notes, open apps, and call you back with reminders.'
     if text in ('what time is it','tell me the time','time',"what's the time",'what is the time','what time is it right now'):
         return datetime.datetime.now().strftime("It's %#I:%M %p.")
     if text in ("what's the date",'what is the date','what day is it','what day is it today',"what's today's date",'date'):

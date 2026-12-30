@@ -19,7 +19,7 @@ if (!(Test-Path $python)) {
     & .local\uv.exe venv --python 3.11 .local\env
     if ($LASTEXITCODE) { throw 'Python setup failed' }
 }
-& .local\uv.exe pip install --python $python faster-whisper==1.2.1 piper-tts==1.9.3 webrtcvad-wheels==2.0.14.post1 ifaddr==0.2.0 msvc-runtime==14.44.35112
+& .local\uv.exe pip install --python $python requests==2.34.2 beautifulsoup4==4.15.0 faster-whisper==1.2.1 piper-tts==1.9.3 webrtcvad-wheels==2.0.14.post1 ifaddr==0.2.0 msvc-runtime==14.44.35112
 if ($LASTEXITCODE) { throw 'Python package setup failed' }
 Get-Asset https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cpu-x64.zip .local/llama.zip 569042E4175C4C478A426AED1D6493C658FE41AE4217B60791125D998FAA8E88
 $voiceUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx'
