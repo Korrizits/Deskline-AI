@@ -1,5 +1,6 @@
 """Silent end-to-end test. Run as its own process. No handset, microphone or speakers."""
 
+import argparse
 import socket
 import struct
 import sys
@@ -24,7 +25,7 @@ def check(condition, details):
         raise RuntimeError(details)
 
 
-def exercise(folder):
+def exercise(folder, files=False):
     import deskline
     import sip
     import voice
@@ -38,6 +39,19 @@ def exercise(folder):
     deskline.line = sip.Line(deskline.media.start, deskline.media.stop)
     voice.settings = voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)
     command = voice.speak("Remind me in ten seconds to check the oven.")
+    if files:
+        import file_tools
+        from spoken import is_code
+
+        files_dir = folder / "Documents"
+        files_dir.mkdir()
+        for i, name in enumerate(("orange", "purple", "yellow", "silver", "green", "blue"), 1):
+            (files_dir / (name + ".txt")).write_bytes(bytes(i * 1024))
+        file_tools.roots = lambda scope: [files_dir]
+        file_request = voice.speak("Show me the five largest files.")
+        followup = voice.speak("Where is the second one?")
+        repeat = voice.speak("How much space do they take up?")
+
     signal = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     audio = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     for sock in (signal, audio):
@@ -71,13 +85,28 @@ def exercise(folder):
         }
         send(f"{method} sip:101@{LOOP}:5060 SIP/2.0", fields, body)
 
+    sequence = 0
+
+    def talk(clip):
+        nonlocal sequence
+        start = time.monotonic()
+        for n, offset in enumerate(range(0, len(clip) + 4800, 160)):
+            frame = clip[offset : offset + 160].ljust(160, b"\xff")
+            audio.sendto(
+                struct.pack("!BBHII", 128, 0, sequence % 65536, sequence * 160, 11) + frame,
+                (LOOP, 18000),
+            )
+            sequence += 1
+            time.sleep(max(0, start + (n + 1) * 0.02 - time.monotonic()))
+        return start
+
     def listen():
         stream = bytearray()
         first = None
         last = None
         started = time.monotonic()
         quiet_frames = 0
-        while time.monotonic() - started < 15:
+        while time.monotonic() - started < 40:
             packet, addr = audio.recvfrom(512)
             check(addr == (LOOP, 18000) and len(packet) == 172, "Unexpected RTP frame")
             version, payload, seq, stamp, source = struct.unpack("!BBHII", packet[:12])
@@ -111,11 +140,18 @@ def exercise(folder):
         greeting, _ = listen()
         check(len(greeting) > 8000, "Missing greeting")
         # Pace frames like a real phone. The digital silence marks end of speech.
-        start = time.monotonic()
-        for seq, offset in enumerate(range(0, len(command) + 4800, 160)):
-            frame = command[offset : offset + 160].ljust(160, b"\xff")
-            audio.sendto(struct.pack("!BBHII", 128, 0, seq, offset, 11) + frame, (LOOP, 18000))
-            time.sleep(max(0, start + (seq + 1) * 0.02 - time.monotonic()))
+        if files:
+            for question, expected in (
+                (file_request, "blue"),
+                (followup, "green"),
+                (repeat, "kilobytes"),
+            ):
+                talk(question)
+                reply, _ = listen()
+                heard = voice.recognize(reply)
+                print("Spoken file answer:", heard)
+                check(expected in heard and not is_code(heard), "Incorrect spoken file lookup")
+        start = talk(command)
         confirmation, latency = listen()
         request("BYE", 2, "inbound", answered["to"], local)
         receive("SIP/2.0 200")
@@ -155,6 +191,13 @@ def exercise(folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--files",
+        action="store_true",
+        help="Test file lookup and two follow-up questions before the callback",
+    )
+    options = parser.parse_args()
     sys.addaudithook(only_loopback)
     with TemporaryDirectory() as tmp:
-        exercise(Path(tmp))
+        exercise(Path(tmp), options.files)
