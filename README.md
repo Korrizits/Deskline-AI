@@ -50,7 +50,7 @@ Keep Windows awake and Deskline running for incoming calls and scheduled callbac
 | “Call me in ten seconds to check the oven” | Rings extension 100 and reads the reminder |
 | “Why is the sky blue?” | Generates a short spoken answer |
 
-Callbacks accept **one through twenty** seconds, minutes, or hours. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
+Callbacks accept **one through twenty** seconds, minutes, or hours. After you hear the confirmation, hang up. If a call is still active when a reminder comes due, Deskline waits until the line is free. Pending reminders live in memory and expire when Deskline exits. Only the built-in commands can perform actions. The language model handles general questions and can make mistakes.
 
 ## How it works
 
@@ -68,6 +68,19 @@ Speech recognition, text generation, and speech synthesis run on the PC. The pho
 
 Deskline only connects the handset and PC. It cannot call public numbers or emergency services. Use a separate phone for those calls.
 
+## Check the installation
+
+With Deskline running, use these PowerShell commands from the project folder.
+
+```powershell
+.\.local\env\Scripts\python.exe test_deskline.py
+Get-Content .\.local\calls.log -Tail 20 -Wait
+```
+
+The tests use synthetic speech encoded like a phone call. They check the local model, callbacks, application selection, and parts of SIP and DHCP. App launches are mocked. The second command follows live call events. Press Ctrl+C to stop watching.
+
+A healthy call shows `Audio connected`, `Handset audio received`, and `Speaking`. The reply timer measures processing after speech detection. It excludes the pause that marks the end of your sentence. Logs stay in `.local` and can include network addresses and device identifiers.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -76,6 +89,7 @@ Deskline only connects the handset and PC. It cannot call public numbers or emer
 | Setup rejects the adapter or subnet | Inspect `Get-NetAdapter` and `Get-NetIPConfiguration`. Confirm the dedicated adapter and check for a VPN or network already using `192.168.247.0/24`. |
 | Phone has no address | Start Deskline before rebooting the phone. Check that the phone uses DHCP and that UDP 67 is available on the PC. |
 | Phone has an address but no Deskline line | Confirm the phone has `192.168.247.2`. Check for HTTP requests for the phone's configuration and `deskline.cfg` on TCP 8088. |
+| Handset never rings | Check that Do Not Disturb is off and the handset is on the cradle. SIP response 486 means the phone reported busy. |
 | Dialing 101 fails or audio is silent | Check SIP registration on UDP 5060, RTP on UDP 18000, and support for PCMU. Keep the firewall enabled and inspect the **Deskline dedicated phone** rules. |
 | Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8177`. The time command bypasses the model. |
 
