@@ -64,6 +64,7 @@ Keep Windows awake and Deskline running for incoming calls and scheduled callbac
 | “What time is it?” | Reads the PC's local time |
 | “Open Calculator” or “Open Notepad” | Launches the app on the PC |
 | “Call me in ten seconds to check the oven” | Rings extension 100 and reads the reminder |
+| Give me a briefing | Reads the time, battery, weather and task list |
 | What is the weather? / How about tomorrow? | Gives a forecast for the saved city |
 | Set my weather city to Seattle Washington | Saves a default location on this PC |
 | Look up how solar panels work | Reads a search snippet and identifies its source |
@@ -80,7 +81,7 @@ Use seconds, minutes, or hours up to **24 hours**. Use a single unit, such as ni
 
 ## How it works
 
-The Windows build uses Python 3.11, a CPU-only model server, and Piper neural speech. The three models total about 2.7 GB. Allow several additional gigabytes for the runtime and installer. The local model answers general questions. Separate tools fetch current information when requested.
+The Windows build uses Python 3.11, a CPU-only model server, and Piper neural speech. The three models total about 3.05 GB. Allow several additional gigabytes for the runtime and installer. The local model answers general questions. Separate tools fetch current information when requested.
 
 Voice commands are matched against [a fixed set of actions](actions.py). The model cannot run a shell, delete files, or grant itself administrator privileges. Anyone who can use the handset can hear saved notes. Notes stay on disk until you remove them.
 
@@ -88,7 +89,7 @@ Voice commands are matched against [a fixed set of actions](actions.py). The mod
 | --- | --- |
 | [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
 | [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
-| [Voice processing](voice.py) | Whisper base.en recognizes English speech locally. [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) synthesizes speech in memory |
+| [Voice processing](voice.py) | Whisper small.en recognizes English speech locally. [Piper Lessac medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium) synthesizes speech in memory |
 | Local model | llama.cpp serves [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) (Q4_K_M) on `127.0.0.1:8178` |
 | [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
 
@@ -97,6 +98,10 @@ Voice commands are matched against [a fixed set of actions](actions.py). The mod
 [Online tools](online.py) use free endpoints and require no API keys. Weather requests send a place name and coordinates to [Open-Meteo](https://open-meteo.com/). Forecasts can be reused for up to five minutes. News topics go to Google News. Explicit web searches send keywords to DuckDuckGo and may fall back to Wikipedia. Results can be incomplete, stale, or unavailable. Deskline reads search excerpts and headlines without executing them.
 
 For offline use after installation, create an empty `.local/offline` file. Remove that file to re-enable network lookups. Core voice commands and local conversation work without internet. Notes, task lists and the weather city are plain text in the ignored `.local` directory.
+
+### Optional speech diagnostics
+
+To see what the recognizer heard, create an empty .local/log-questions file. Deskline keeps up to 30 recent requests, their routing categories and recognition times in .local/questions.jsonl. During operation it prunes entries older than 24 hours on writes and idle maintenance. It does not save recordings. Text may contain personal information even with filtering. Remove both files to disable logging and clear history immediately.
 
 ### Phone access
 
@@ -136,6 +141,7 @@ The diagnostic registers a simulated phone on Windows loopback, dials the assist
 | Phone has no address | Start Deskline before rebooting the phone. Check that the phone uses DHCP and that UDP 67 is available on the PC. |
 | Phone has an address but no Deskline line | Confirm the phone has `192.168.247.2`. Check for HTTP requests for the phone's configuration and `deskline.cfg` on TCP 8088. |
 | Quiet mode appears at startup | Use [wake.cmd](wake.cmd) only when you want calls enabled again. |
+| Ringer too loud | Leave the handset on its cradle and press the volume minus key. During a call the key adjusts listening volume instead. |
 | Handset never rings | Check that Do Not Disturb is off and the handset is on the cradle. SIP response 486 means the phone reported busy. |
 | Dialing 101 fails or audio is silent | Check SIP registration on UDP 5060, RTP on UDP 18000, and support for PCMU. Keep the firewall enabled and inspect the **Deskline dedicated phone** rules. |
 | Time works but general questions fail | Check that llama.cpp is running with `Test-NetConnection 127.0.0.1 -Port 8178`. The time command bypasses the model. |
