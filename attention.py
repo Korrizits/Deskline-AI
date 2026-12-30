@@ -7,6 +7,9 @@ import time
 
 import numpy as np
 
+HANGUP = re.compile(
+    r"(?:(?:hey |okay |ok )?desk ?line )?(?:(?:can you|could you|would you|please|go ahead and|thanks|thank you|okay|ok) )*(?:hang ?up(?: (?:the phone|the call|on me|now))?|(?:end|disconnect|finish) (?:the |this |our )?call|good ?bye|bye bye)(?: for me)?(?: please)?"
+)
 GREETING = "Hello, Leon. Are you there?"
 RETRY = "Leon, are you there?"
 HELLO = re.compile(
@@ -86,6 +89,7 @@ def deduplicate(text):
 
 class Attention:
     def __init__(self, message=None):
+        self.hangup = False
         self.waiting = message
         self.profile = None
         self.strict = False

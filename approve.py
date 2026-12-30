@@ -24,7 +24,11 @@ def main():
     box.pack(fill="both", expand=True)
     ttk.Label(
         panel,
-        text="Approves all steps shown, once. Runs as your Windows user. Results may be spoken.",
+        text=(
+            "Send this prompt to T3's configured provider. It may use cloud credits and edit this project."
+            if data["shell"] == "T3 Code"
+            else "Approves all steps shown, once. Runs as your Windows user. Results may be spoken."
+        ),
     ).pack(anchor="w", pady=10)
     buttons = ttk.Frame(panel)
     buttons.pack(fill="x")

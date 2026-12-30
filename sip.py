@@ -77,6 +77,27 @@ class Line:
             sdp() if method == "INVITE" else "",
         )
 
+    def refresh(self):
+        """Ask the registered handset to re-read its provisioning file when idle."""
+        if self.cid:
+            return
+        self.send(
+            wire(
+                f"NOTIFY {self.uri} SIP/2.0",
+                {
+                    "Via": f"SIP/2.0/UDP {HOST}:5060;branch=z9hG4bK" + token(),
+                    "Max-Forwards": 70,
+                    "From": self.contact + ";tag=" + token(),
+                    "To": f"<sip:100@{HOST}>",
+                    "Contact": self.contact,
+                    "Call-ID": token(),
+                    "CSeq": "1 NOTIFY",
+                    "Event": "check-sync",
+                    "Subscription-State": "terminated;reason=timeout",
+                },
+            )
+        )
+
     def ring(self, message):
         if self.cid:
             raise RuntimeError("Cannot replace an active call")

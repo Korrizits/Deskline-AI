@@ -40,6 +40,7 @@ def exercise(folder, files=False, interrupt=False):
     voice.settings = voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)
     command = voice.speak("Remind me in ten seconds to check the oven.")
     hello = voice.speak("Hello, I am here.")
+    hangup = voice.speak("Please hang up.")
     aside = voice.speak("They left their shoes by the door.")
     if interrupt:
         import audioop
@@ -223,8 +224,11 @@ def exercise(folder, files=False, interrupt=False):
         )
         talk(hello)
         callback, _ = listen()
-        request("BYE", 1, invite["call-id"], invite["from"], reply["to"])
-        receive("SIP/2.0 200")
+        talk(hangup)
+        ending, _ = receive("BYE", 8)
+        check(ending["call-id"] == invite["call-id"], "Hangup on wrong call")
+        send("SIP/2.0 200 OK", {k: ending[k] for k in ("via", "from", "to", "call-id", "cseq")})
+        print("Voice hangup verified")
         heard = voice.recognize(callback)
         print("Spoken callback:", heard)
         check("oven" in heard, "Missing reminder audio")

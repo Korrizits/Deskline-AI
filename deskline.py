@@ -57,7 +57,8 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
             return
         focus = getattr(history, "focus", None)
         if focus:
-            accepted = focus.accept(text, audio)
+            hangup = bool(attention.HANGUP.fullmatch(text))
+            accepted = (focus.waiting is not None and hangup) or focus.accept(text, audio)
             if cancelled():
                 return
             if not accepted:
@@ -67,6 +68,11 @@ def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=F
                 return
             focus.held = b""
             focus.check_in = False
+            if hangup:
+                focus.hangup = True
+                deliver("Goodbye, Leon.")
+                results.put((epoch, b"", True))
+                return
             if focus.waiting is not None:
                 message = focus.waiting
                 focus.waiting = None
@@ -119,7 +125,12 @@ def worker():
     if __name__ == "__main__":
         try:
             attention.extractor()
-            for phrase in ("Hi, how can I help?", attention.GREETING, "Getting that."):
+            for phrase in (
+                "Hi, how can I help?",
+                attention.GREETING,
+                "Getting that.",
+                "Goodbye, Leon.",
+            ):
                 voice.speak(phrase)
         except Exception:
             print("Optional voice warmup skipped")
@@ -211,6 +222,9 @@ class Media:
             return
         focus = getattr(self.history, "focus", None)
         if focus:
+            if focus.hangup and not self.busy and not self.output:
+                self.end_requested = True
+                return
             if focus.waiting is not None and now >= focus.deadline:
                 self.end_requested = True
                 return
@@ -270,6 +284,8 @@ class Media:
         return bool(np.any(cross * cross > 0.78 * windows * (mic @ mic)))
 
     def listen(self, data):
+        if getattr(getattr(self.history, "focus", None), "hangup", False):
+            return
         pcm = audioop.ulaw2lin(data, 2)
         volume = audioop.rms(pcm, 2)
         if volume > 130 and self.echo(pcm):
@@ -369,6 +385,12 @@ def run():
                 trigger.unlink(missing_ok=True)
                 if fresh and not line.cid:
                     schedule(0, "Hi, this is Deskline. How can I help?")
+            refresh = trigger.with_name("refresh-screen")
+            if not line.cid and refresh.exists():
+                fresh = 0 <= time.time() - refresh.stat().st_mtime <= 60
+                refresh.unlink(missing_ok=True)
+                if fresh:
+                    line.refresh()
             dispatch(line)
         except Exception:
             traceback.print_exc()

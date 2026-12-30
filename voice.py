@@ -234,6 +234,12 @@ def _answer(text, history, schedule, emit=None, cancelled=None, route=None):
         schedule(minutes * 60, Alarm("Your snoozed alarm. " + detail))
         history.callback = None
         return f"Snoozed for {minutes} minutes."
+    import t3_bridge
+
+    t3_reply = t3_bridge.respond(text, cancelled, emit)
+    if t3_reply is not None:
+        route("t3")
+        return t3_reply
     private = personal.respond(text)
     if private is not None:
         route("memory")
