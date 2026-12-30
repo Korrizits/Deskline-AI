@@ -1,4 +1,5 @@
 import audioop
+import diagnostics
 import webrtcvad
 from collections import deque
 from reminders import Reminders
@@ -20,7 +21,7 @@ trigger = Path(".local/ring")
 quiet = Path(__file__).resolve().parent / ".local" / "quiet"
 
 
-def process_turn(voice, media, epoch, prompt, audio, history):
+def process_turn(voice, media, epoch, prompt, audio, history, *, log_questions=False):
     """Synthesize a turn incrementally. Only its original call may consume the audio."""
     started = time.monotonic()
     first_chunk = True
@@ -49,11 +50,20 @@ def process_turn(voice, media, epoch, prompt, audio, history):
         print("Recognized", len(text.split()), "words")
         if cancelled():
             return
-        prompt = (
-            voice.answer(text, history, schedule, deliver, cancelled)
-            if text
-            else "Could you repeat that?"
-        )
+        elapsed = time.monotonic() - started
+        routes = ["unrecognized"]
+        try:
+            prompt = (
+                voice.answer(text, history, schedule, deliver, cancelled, route=routes.append)
+                if text
+                else "Could you repeat that?"
+            )
+        finally:
+            if log_questions:
+                try:
+                    diagnostics.record(text, routes[-1], elapsed)
+                except OSError:
+                    print("Unable to write question log")
     deliver(prompt)
     results.put((epoch, b"", True))
 
@@ -63,9 +73,16 @@ def worker():
 
     print("Speech ready")
     while True:
-        job = jobs.get()
         try:
-            process_turn(voice, media, *job)
+            job = jobs.get(timeout=300)
+        except queue.Empty:
+            try:
+                diagnostics.expire()
+            except OSError:
+                print("Unable to prune question log")
+            continue
+        try:
+            process_turn(voice, media, *job, log_questions=__name__ == "__main__")
         except InterruptedError:
             continue
         except Exception:

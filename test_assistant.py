@@ -7,6 +7,7 @@ import threading
 import queue
 from unittest.mock import Mock, patch
 
+import diagnostics
 import actions
 import deskline
 import online
@@ -15,6 +16,51 @@ import voice
 
 
 class AssistantTests(unittest.TestCase):
+    def test_diagnostics(self):
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(diagnostics, "ENABLE", Path(folder) / "opt-in"),
+            patch.object(diagnostics, "RECENT", Path(folder) / "log"),
+        ):
+            diagnostics.record("disabled", "test", 0.1)
+            self.assertFalse(diagnostics.RECENT.exists())
+            diagnostics.ENABLE.touch()
+            with patch("diagnostics.time.time", return_value=1000):
+                for i in range(33):
+                    diagnostics.record(f"question {i}", "conversation", 0.25)
+                diagnostics.record("take a note secret bananas", "local command", 0.1)
+            rows = diagnostics.recent(1001)
+            self.assertEqual(len(rows), 30)
+            self.assertEqual(rows[-2]["recognition_ms"], 250)
+            self.assertNotIn("bananas", str(rows))
+            diagnostics.expire()
+            self.assertFalse(diagnostics.RECENT.exists())
+
+    def test_natural_phrases(self):
+        with (
+            patch("voice.generate", side_effect=AssertionError("Unexpected fallback")),
+            patch("online.weather", return_value="Sunny"),
+        ):
+            self.assertIn(
+                "reminders", voice.answer("hey what can you actually do for me", [], Mock())
+            )
+            self.assertEqual(
+                voice.answer("can you tell me what the weather is like", [], Mock()), "Sunny"
+            )
+            schedule = Mock()
+            voice.answer("give me a call in five minutes", [], schedule)
+            self.assertEqual(schedule.call_args.args[0], 300)
+
+    def test_long_request(self):
+        with patch.object(
+            voice, "settings", voice.SynthesisConfig(length_scale=1, noise_scale=0, noise_w_scale=0)
+        ):
+            clip = voice.speak(
+                "Can you please remind me in ten minutes to get up from my desk and go downstairs to the kitchen after finishing the rest of my homework so that I can check the oven?"
+            )
+            self.assertGreater(len(clip), 48000)
+            self.assertIn("oven", voice.recognize(clip))
+
     def test_interrupt_slow_lookup(self):
         started, finish = threading.Event(), threading.Event()
 
