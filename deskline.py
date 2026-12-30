@@ -14,6 +14,7 @@ from sip import Line, HOST, PHONE
 jobs = queue.Queue()
 results = queue.Queue()
 timers = []
+pending = queue.SimpleQueue()
 trigger = Path('.local/ring')
 
 
@@ -43,7 +44,7 @@ def worker():
 
 
 def schedule(delay,message):
-    heapq.heappush(timers,(time.monotonic()+delay,message))
+    pending.put((time.monotonic()+delay,message))
     print('Callback scheduled in',delay,'seconds')
 
 
@@ -124,6 +125,13 @@ class Media:
             self.buffer.clear()
 
 
+def dispatch(line):
+    while not pending.empty():
+        heapq.heappush(timers,pending.get())
+    if not line.cid and timers and timers[0][0]<=time.monotonic():
+        line.ring(heapq.heappop(timers)[1])
+
+
 def run():
     import ctypes
     ctypes.windll.winmm.timeBeginPeriod(1)
@@ -144,8 +152,7 @@ def run():
             if trigger.exists():
                 trigger.unlink()
                 schedule(0,'Hi, this is Deskline. How can I help?')
-            if not line.cid and timers and timers[0][0]<=time.monotonic():
-                line.ring(heapq.heappop(timers)[1])
+            dispatch(line)
         except Exception:
             traceback.print_exc()
             time.sleep(.1)

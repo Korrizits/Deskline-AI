@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import Mock, patch
 import socket
+import deskline
 import time
 
 import provision
@@ -59,6 +60,34 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(schedule.call_args.args[1],'check the oven')
         voice.answer('call me in 21 hours',[],schedule)
         self.assertEqual(schedule.call_count,3)
+
+    def test_handset_callback_pipeline(self):
+        with patch('deskline.socket.socket'):
+            media = deskline.Media()
+        media.peer = (provision.PHONE,2222)
+        media.first = True
+        audio = voice.speak('call me in ten seconds to check the oven') + b'\xff'*4800
+        for i in range(0,len(audio),160):
+            packet = b'\x80'+bytes(11)+audio[i:i+160]
+            media.sock.recvfrom.return_value = packet,media.peer
+            media.receive()
+        _,_,utterance,history = deskline.jobs.get_nowait()
+        heard = voice.recognize(utterance)
+        line = Mock(cid='busy')
+        with patch('deskline.time.monotonic', return_value=10) as clock:
+            voice.answer(heard,history,deskline.schedule)
+            line.cid = None
+            clock.return_value = 19
+            deskline.dispatch(line)
+            line.ring.assert_not_called()
+            clock.return_value = 20
+            line.cid = 'busy'
+            deskline.dispatch(line)
+            line.ring.assert_not_called()
+            line.cid = None
+            deskline.dispatch(line)
+            deskline.dispatch(line)
+            line.ring.assert_called_once_with('check the oven')
 
     def test_conversation(self):
         for phrase in ('what time is it','what can you do','what is the capital of france'):
