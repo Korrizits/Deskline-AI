@@ -19,17 +19,23 @@ if (!(Test-Path $python)) {
     & .local\uv.exe venv --python 3.11 .local\env
     if ($LASTEXITCODE) { throw 'Python setup failed' }
 }
-& .local\uv.exe pip install --python $python vosk==0.3.45 pywin32==312 ifaddr==0.2.0 msvc-runtime==14.44.35112
+& .local\uv.exe pip install --python $python faster-whisper==1.2.1 pywin32==312 ifaddr==0.2.0 msvc-runtime==14.44.35112
 if ($LASTEXITCODE) { throw 'Python package setup failed' }
 Get-Asset https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-win-cpu-x64.zip .local/llama.zip 569042E4175C4C478A426AED1D6493C658FE41AE4217B60791125D998FAA8E88
-Get-Asset https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip .local/speech.zip 30F26242C4EB449F948E42CB302DD7A686CB29A3423A8367F99FF41780942498
 Get-Asset https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf .local/model.gguf 9465E63A22ADD5354D9BB4B99E90117043C7124007664907259BD16D043BB031
 if (!(Test-Path .local/llama/llama-server.exe)) {
     Expand-Archive .local/llama.zip .local/llama -Force
 }
 Get-ChildItem .local/env -Recurse -Filter '*140*.dll' | Where-Object { !(Test-Path (Join-Path '.local/llama' $_.Name)) } | Copy-Item -Destination .local/llama
-if (!(Test-Path .local/vosk-model-small-en-us-0.15/am/final.mdl)) {
-    Expand-Archive .local/speech.zip .local -Force
+New-Item -ItemType Directory -Force .local/base.en | Out-Null
+$assets = @{
+    'config.json' = 'F3BC3821E9FC76A27BAE538E11AE5B677DCDD352B4600429CE7951D398569AEB'
+    'model.bin' = '2A166925539A16005F14FF328359F9B9ADB9DC4FB631BB3B227526862E93E2EF'
+    'tokenizer.json' = '929C5252409436DCE1B38A75D1ABBCB5E132D170D8E324E4E04ED915FA2D22DF'
+    'vocabulary.txt' = 'FF77588746D3A2595D32AB5B69FFD7B95CE2441AC57533CB66FC3EB575A115CF'
+}
+foreach ($asset in $assets.Keys) {
+    Get-Asset "https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/$asset" ".local/base.en/$asset" $assets[$asset]
 }
 if (!(Get-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.247.1 -ErrorAction SilentlyContinue)) {
     $network = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File ""$PSScriptRoot\network.ps1""" -Wait -PassThru

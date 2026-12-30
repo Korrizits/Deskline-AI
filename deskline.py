@@ -28,12 +28,15 @@ def worker():
             continue
         try:
             if audio:
+                started = time.monotonic()
                 text = voice.recognize(audio)
                 print('Recognized',len(text.split()),'words')
                 if epoch != media.epoch:
                     continue
                 prompt = voice.answer(text,history,schedule) if text else 'Could you repeat that?'
             results.put((epoch,voice.speak(prompt)))
+            if audio:
+                print('Reply ready in',round(time.monotonic()-started,2),'seconds')
         except Exception:
             traceback.print_exc()
             results.put((epoch,voice.speak('Sorry, please try again.')))
@@ -106,14 +109,14 @@ class Media:
             return
         volume = audioop.rms(audioop.ulaw2lin(data,2),2)
         self.buffer.extend(data)
-        if volume>290:
+        if volume>185:
             self.voiced += len(data)
             self.silent = 0
         else:
             self.silent += len(data)
         if not self.voiced:
-            self.buffer = self.buffer[-1600:]
-        elif self.silent>4000 or len(self.buffer)>120000:
+            self.buffer = self.buffer[-2400:]
+        elif self.silent>3520 or len(self.buffer)>120000:
             if self.voiced>=960:
                 self.busy = True
                 jobs.put((self.epoch,None,bytes(self.buffer),self.history))

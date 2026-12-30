@@ -2,7 +2,7 @@
 
 Turn a **Poly VVX 250** into a local voice assistant for Windows. Dial **101** to ask a question, open an app, or schedule a callback. The handset is extension **100**. No paid subscription, cloud AI account, or phone service is required.
 
-> **Prototype status** — A real VVX 250 has received its DHCP lease and fetched its configuration over HTTP. Audio tests have used synthetic speech only. Two-way voice and callbacks still need end-to-end testing on the handset.
+> **Hardware tested** — The handset acquired a lease, fetched its settings, registered, and exchanged audio on calls in both directions. Recognition varies with background noise. Wait for the greeting to finish and speak one request at a time.
 
 ## Connect the phone
 
@@ -18,7 +18,7 @@ Windows PC  ──  dedicated USB Ethernet adapter  ──  Ethernet cable  ─�
 
 ## Set up Windows
 
-Open PowerShell as Administrator in the repository folder. Check which adapter is dedicated to the phone.
+Open a regular PowerShell window in the repository folder. Check which adapter is dedicated to the phone.
 
 ```powershell
 Get-NetAdapter | Format-Table Name, InterfaceDescription, Status
@@ -26,7 +26,7 @@ Get-NetAdapter | Format-Table Name, InterfaceDescription, Status
 
 The current [network script](network.ps1) expects an adapter named `Ethernet` with the description `Realtek USB FE Family Controller`. If yours differs, review the adapter selection in the script before proceeding. The adapter should start with IPv4 DHCP enabled and the subnet `192.168.247.0/24` must be unused.
 
-Run setup once from the repository folder.
+Run setup once from the repository folder. Approve the Windows administrator prompt for network configuration. Everyday calls run as your regular account.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
@@ -58,7 +58,7 @@ Callbacks accept **one through twenty** seconds, minutes, or hours. Only the bui
 | --- | --- |
 | [Provisioning](provision.py) | DHCP assigns the phone address and advertises the HTTP configuration server |
 | [Phone line](sip.py) | SIP handles one call at a time. RTP carries 8 kHz G.711 μ-law audio |
-| [Voice processing](voice.py) | Vosk recognizes US English speech. Windows SAPI speaks the reply |
+| [Voice processing](voice.py) | Whisper base.en recognizes English speech locally. Windows SAPI speaks the reply |
 | Local model | llama.cpp serves Qwen3 0.6B (Q8_0) on `127.0.0.1:8177` |
 | [Deskline](deskline.py) | Coordinates the phone line, voice processing, and callbacks |
 
